@@ -120,100 +120,59 @@ struct HookInstallerTests {
         #expect(result.errorOutput.isEmpty)
     }
 
-    @Test func theLauncherHandsTheHelperTheGitAndJJRogaRuns() async throws {
-        let folder = try FakeAgent.folder()
-        let received = FakeAgent.path(folder) + "/received"
-        let helper = try FakeAgent.script(
-            "printf '%s|%s|%s' \"$ROGA_GIT\" \"$ROGA_JJ\" \"$*\" > '\(received)'; cat > /dev/null; echo /made/here",
-            named: "roga",
-            in: folder.appending(path: "Roga.app/Contents/Helpers")
-        )
-        let installer = HookInstaller(programs: FakeAgent.programs, supportFolder: try supportFolder())
-        try installer.writeFiles(helperPath: helper, git: "/opt/homebrew/bin/git", jj: "/Users/me/.cargo/bin/jj")
+    // MARK: - The plugin Roga no longer has (decision 174)
 
-        var command = ProgramCommand(FakeAgent.path(installer.launcher), ["worktree", "create"])
-        command.timeout = .seconds(10)
-        let result = try await FakeAgent.programs.run(command, input: Array(#"{"name":"x"}"#.utf8))
-        #expect(result.succeeded)
-        #expect(result.text == "/made/here\n")
-        #expect(try String(contentsOfFile: received, encoding: .utf8) == "/opt/homebrew/bin/git|/Users/me/.cargo/bin/jj|worktree create")
+    @Test func writingTheFilesDeletesThePluginRogaNoLongerHas() throws {
+        let installer = HookInstaller(programs: FakeAgent.programs, supportFolder: try supportFolder())
+        let retired = installer.pluginsFolder.appending(path: "roga-jj-workspaces/hooks", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: retired, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: retired.appending(path: "hooks.json"))
+
+        try installer.writeFiles(helperPath: "/Applications/Roga.app/Contents/Helpers/roga")
+        let left = try FileManager.default.contentsOfDirectory(atPath: FakeAgent.path(installer.pluginsFolder))
+        #expect(left.sorted() == [".claude-plugin", "roga-hooks"])
     }
 
-    /// Claude Code has no worktree unless the hook makes one, so a worktree
-    /// hook says why it can't rather than exiting quietly (decision 160).
-    @Test func theLauncherFailsAWorktreeHookWhenTheHelperIsGone() async throws {
-        let installer = HookInstaller(programs: FakeAgent.programs, supportFolder: try supportFolder())
-        try installer.writeFiles(helperPath: "/nonexistent/Roga.app/Contents/Helpers/roga", git: "/usr/bin/git")
-        var command = ProgramCommand(FakeAgent.path(installer.launcher), ["worktree", "create"])
-        command.timeout = .seconds(10)
-        let result = try await FakeAgent.programs.run(command, input: Array(#"{"name":"x"}"#.utf8))
-        #expect(result.status == .exited(1))
-        #expect(result.output.isEmpty)
-        #expect(result.errorOutput == "Roga's helper isn't at /nonexistent/Roga.app/Contents/Helpers/roga. Open Roga, or turn jj workspaces off in this repository with: claude plugin uninstall roga-jj-workspaces@roga --scope local\n")
-    }
-
-    // MARK: - jj workspaces
-
-    @Test func turnsJJWorkspacesOnAndOffInEachRepository() async throws {
+    @Test func takesTheRetiredPluginOutOfTheRepositoriesThatHaveIt() async throws {
         let (installer, claude, log) = try fake(.claude, #"pwd -P >> "$0.folders""#)
         let one = try FakeAgent.path(FakeAgent.folder())
         let two = try FakeAgent.path(FakeAgent.folder())
+        let without = try FakeAgent.path(FakeAgent.folder())
+        for folder in [one, two] {
+            try FileManager.default.createDirectory(atPath: folder + "/.claude", withIntermediateDirectories: true)
+            try Data(#"{"permissions":{},"enabledPlugins":{"roga-jj-workspaces@roga":true}}"#.utf8)
+                .write(to: URL(filePath: folder + "/.claude/settings.local.json"))
+        }
+        let uninstall = ["plugin", "uninstall", "roga-jj-workspaces@roga", "--scope", "local"]
 
-        let on = installer.workspacesOnCommand(in: one, executable: claude)
-        #expect(on.arguments == ["plugin", "install", "roga-jj-workspaces@roga", "--scope", "local"])
-        #expect(on.directory == one)
-        #expect(on.timeout == .seconds(60))
-        let off = installer.workspacesOffCommand(in: two, executable: claude)
-        #expect(off.arguments == ["plugin", "uninstall", "roga-jj-workspaces@roga", "--scope", "local"])
-        #expect(off.directory == two)
-
-        // Turning it on adds the marketplace first, since the status hooks
-        // may not have (decision 166), and turning it off removes the
-        // marketplace only when asked to.
-        let marketplace = installer.marketplaceAddCommand(.claude, executable: claude).arguments
-        #expect(marketplace == ["plugin", "marketplace", "add", FakeAgent.path(installer.pluginsFolder)])
-        try await installer.turnOnWorkspaces(in: [one, two], executable: claude)
-        try await installer.turnOffWorkspaces(in: [two], executable: claude)
-        try await installer.turnOffWorkspaces(in: [one], executable: claude, removingMarketplace: true)
-        #expect(FakeAgent.runs(in: log) == [marketplace, on.arguments, on.arguments, off.arguments, off.arguments, ["plugin", "marketplace", "remove", "roga"]])
-        // The plugin's commands run in each repository; the marketplace's
-        // run wherever Roga is, first and last.
+        // A repository without the plugin, or one that's gone, runs nothing.
+        try await installer.removeRetiredPlugin(from: [one, without, "/nonexistent/repository", two], executable: claude, removingMarketplace: true)
+        #expect(FakeAgent.runs(in: log) == [uninstall, uninstall, ["plugin", "marketplace", "remove", "roga"]])
         let folders = try String(contentsOfFile: claude + ".folders", encoding: .utf8).split(separator: "\n").map(String.init)
-        #expect(folders.dropFirst().dropLast() == [one, two, two, one])
+        #expect(folders.dropLast() == [one, two])
+
+        try await installer.removeRetiredPlugin(from: [one], executable: claude, removingMarketplace: false)
+        #expect(FakeAgent.runs(in: log).last == uninstall)
     }
 
-    @Test func turnsJJWorkspacesOnInNoRepositoriesWithoutRunningAnything() {
-        let installer = HookInstaller(programs: FakeAgent.programs, supportFolder: URL(filePath: "/tmp/support"))
-        #expect(installer.workspacesOnCommands(in: [], executable: "/c").isEmpty)
-        #expect(installer.workspacesOffCommands(in: [], executable: "/c", removingMarketplace: false).isEmpty)
-        #expect(installer.workspacesOffCommands(in: [], executable: "/c", removingMarketplace: true).map(\.arguments) == [["plugin", "marketplace", "remove", "roga"]])
-    }
-
-    @Test func turningJJWorkspacesOffWhereTheyreOffCountsAsDone() async throws {
+    /// What Claude Code 2.1.322 says when the plugin is already gone.
+    @Test func aRetiredPluginThatsAlreadyGoneCountsAsDone() async throws {
         let (installer, claude, log) = try fake(.claude, """
-            echo '✘ Failed to uninstall plugin "roga-jj-workspaces@roga": Plugin "roga-jj-workspaces@roga" not found in installed plugins' >&2; exit 1
+            echo '✘ Failed to uninstall plugin "roga-jj-workspaces@roga": Plugin "roga-jj-workspaces@roga" is not installed in local scope. Use --scope to specify the correct scope.' >&2; exit 1
             """)
         let folder = try FakeAgent.path(FakeAgent.folder())
-        try await installer.turnOffWorkspaces(in: [folder], executable: claude)
+        try FileManager.default.createDirectory(atPath: folder + "/.claude", withIntermediateDirectories: true)
+        try Data(#"{"enabledPlugins":{"roga-jj-workspaces@roga":true}}"#.utf8).write(to: URL(filePath: folder + "/.claude/settings.local.json"))
+        try await installer.removeRetiredPlugin(from: [folder], executable: claude, removingMarketplace: false)
         #expect(FakeAgent.runs(in: log).count == 1)
-        await #expect(throws: HookInstallError.self) {
-            try await installer.turnOnWorkspaces(in: [folder], executable: claude)
-        }
     }
 
-    @Test func readsWhereJJWorkspacesAreOn() async throws {
-        #expect(HookInstaller.workspacesAreOn(settings: Data(#"{"enabledPlugins":{"roga-jj-workspaces@roga":true}}"#.utf8)))
-        #expect(!HookInstaller.workspacesAreOn(settings: Data(#"{"enabledPlugins":{"roga-jj-workspaces@roga":false}}"#.utf8)))
-        #expect(!HookInstaller.workspacesAreOn(settings: Data(#"{"enabledPlugins":{"roga-hooks@roga":true}}"#.utf8)))
-        #expect(!HookInstaller.workspacesAreOn(settings: Data("not json".utf8)))
-        #expect(!HookInstaller.workspacesAreOn(settings: nil))
-
-        let on = try FakeAgent.folder()
-        let off = try FakeAgent.folder()
-        try FileManager.default.createDirectory(at: on.appending(path: ".claude"), withIntermediateDirectories: true)
-        try Data(#"{"permissions":{},"enabledPlugins":{"roga-jj-workspaces@roga":true}}"#.utf8)
-            .write(to: on.appending(path: ".claude/settings.local.json"))
-        #expect(await HookInstaller.workspacesAreOn(in: [FakeAgent.path(on), FakeAgent.path(off)]) == [FakeAgent.path(on)])
+    @Test func readsWhetherARepositoryNamesTheRetiredPlugin() {
+        #expect(HookInstaller.hasRetiredPlugin(settings: Data(#"{"enabledPlugins":{"roga-jj-workspaces@roga":true}}"#.utf8)))
+        #expect(HookInstaller.hasRetiredPlugin(settings: Data(#"{"enabledPlugins":{"roga-jj-workspaces@roga":false}}"#.utf8)))
+        #expect(!HookInstaller.hasRetiredPlugin(settings: Data(#"{"enabledPlugins":{"roga-hooks@roga":true}}"#.utf8)))
+        #expect(!HookInstaller.hasRetiredPlugin(settings: Data("not json".utf8)))
+        #expect(!HookInstaller.hasRetiredPlugin(settings: nil))
     }
 
     // MARK: - Commands
@@ -241,11 +200,6 @@ struct HookInstallerTests {
         #expect(installer.removeCommands(.codex, executable: codex).map(\.arguments) == [
             ["plugin", "remove", "roga-hooks@roga"],
             ["plugin", "marketplace", "remove", "roga"],
-        ])
-        // While the jj workspaces switch is on, Claude Code keeps the
-        // marketplace that plugin comes from (decision 166).
-        #expect(installer.removeCommands(.claude, executable: claude, keepingMarketplace: true).map(\.arguments) == [
-            ["plugin", "uninstall", "roga-hooks@roga", "--scope", "user"],
         ])
         #expect(installer.statusCommand(.claude, executable: claude).arguments == ["plugin", "list", "--json"])
         // Only Roga's marketplace, so that Codex doesn't download its remote catalog first.

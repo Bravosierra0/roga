@@ -135,7 +135,7 @@ let package = Package(
         ),
         .testTarget(
             name: "AgentHooksTests",
-            dependencies: ["AgentHooks", "GitRunner", "TestSupport"],
+            dependencies: ["AgentHooks", "TestSupport"],
             swiftSettings: settings
         ),
         .testTarget(

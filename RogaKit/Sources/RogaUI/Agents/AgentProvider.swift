@@ -3,7 +3,6 @@ import AgentHooks
 import Foundation
 import GitRunner
 import Observation
-import RepositoryEngine
 
 /// Finds the agents' command-line tools, installs Roga's hooks in them, and
 /// says how to run them to write a commit message (decision 41), along with
@@ -35,21 +34,6 @@ public final class AgentProvider {
         /// How it failed, in the agent's own words, when it did.
         var failure: String? {
             if case .failed(_, let words) = self { words } else { nil }
-        }
-    }
-
-    /// Turning the jj workspaces plugin on or off, while it runs, or how it
-    /// last failed (decision 166).
-    enum WorkspacesWork: Equatable {
-        case turningOn
-        case turningOff
-        /// Which way it was turning, the main folder of the repository it
-        /// failed in, or nil when adding or removing the marketplace failed,
-        /// and what Claude Code said.
-        case failed(turningOn: Bool, folder: String?, words: String)
-
-        var isWorking: Bool {
-            self == .turningOn || self == .turningOff
         }
     }
 
@@ -117,31 +101,11 @@ public final class AgentProvider {
     private(set) var defaultChoice: AgentID?
     /// The agents someone added as commands, in the order they were added.
     private(set) var customAgents: [CustomAgent]
-    /// The main folders of the open repositories that jj shares, which the
-    /// repository list keeps current. Claude Code's worktrees in them become
-    /// jj workspaces while `makesJJWorkspaces` is on (decisions 160 and 166).
-    private(set) var jjRepositories: [String] = []
-    /// The ones of `jjRepositories` where the workspaces plugin is on, as
-    /// their `.claude/settings.local.json` last said.
-    private(set) var workspacesOn: Set<String> = []
-    /// Whether Roga found a jj it runs, or nil while it looks.
-    private(set) var jjFound: Bool?
-    /// Whether Claude Code's worktrees become jj workspaces in the
-    /// repositories jj shares, which Settings' switch turns on or off
-    /// (decision 166). Like the default agent, it's read once, as the
-    /// provider starts, and only the provider writes it.
-    private(set) var makesJJWorkspaces: Bool
-    /// Turning the workspaces plugin on or off, or how that last failed.
-    private(set) var workspacesWork: WorkspacesWork?
-    /// The latest turning on or off of the workspaces plugin. Each waits for
-    /// the one before it, so that two never run at once.
-    @ObservationIgnored private(set) var workspacesTask: Task<Void, Never>?
 
+    /// Taking the jj workspaces plugin out of Claude Code, once for each
+    /// launch (decision 174).
+    @ObservationIgnored private(set) var retiredPluginTask: Task<Void, Never>?
     @ObservationIgnored private let defaults: UserDefaults
-    /// Looking for the jj Roga runs, which the launcher hands to the worktree
-    /// hooks. It's nil without one, and then the workspaces plugin is never
-    /// turned on.
-    @ObservationIgnored private var jjLookup: Task<String?, Never>?
     /// Codex's folder, for tests, or nil for `CODEX_HOME` or `~/.codex`.
     @ObservationIgnored private let codexHome: String?
     /// Where to look after `PATH`, for tests, or nil for each agent's own
@@ -183,7 +147,6 @@ public final class AgentProvider {
         usesAgents = AgentPreferences.usesAgents(in: defaults)
         defaultChoice = AgentPreferences.defaultAgent(in: defaults)
         customAgents = AgentPreferences.customAgents(in: defaults)
-        makesJJWorkspaces = AgentPreferences.makesJJWorkspaces(in: defaults)
         defaultsObserver = DefaultsChanges.observe { [weak self] in
             self?.reloadSettings()
         }
@@ -222,17 +185,9 @@ public final class AgentProvider {
         self.installer = installer
         let writesFiles = pointsTheHooksHere
         let helperPath = helperPath
-        let jjLookup = Task { () -> String? in
-            guard case .found(let jj) = await JJ.find(searchPath: git.installation.searchPath, programs: programs) else { return nil }
-            return jj.executable
-        }
-        self.jjLookup = jjLookup
-        Task {
-            jjFound = await jjLookup.value != nil
-        }
         Task {
             if writesFiles, let helperPath {
-                pluginFilesError = await Self.writeFiles(installer, helperPath: helperPath, git: git.installation.executable, jj: await jjLookup.value)
+                pluginFilesError = await Self.writeFiles(installer, helperPath: helperPath)
             }
             if usesAgents { look(for: AgentKind.allCases) }
         }
@@ -267,10 +222,9 @@ public final class AgentProvider {
     func pointTheHooksHere() {
         pointsTheHooksHere = true
         // Before git is ready, `start` writes them.
-        guard let installer, let helperPath, let git else { return }
-        let jjLookup = jjLookup
+        guard let installer, let helperPath else { return }
         Task {
-            pluginFilesError = await Self.writeFiles(installer, helperPath: helperPath, git: git.installation.executable, jj: await jjLookup?.value)
+            pluginFilesError = await Self.writeFiles(installer, helperPath: helperPath)
         }
     }
 
@@ -520,12 +474,10 @@ public final class AgentProvider {
     }
 
     /// The exact commands Remove runs for an agent, or nil while Roga hasn't
-    /// found it. Claude Code keeps the `roga` marketplace while the jj
-    /// workspaces switch is on, because that plugin comes from it too
-    /// (decision 166).
+    /// found it.
     func removeCommands(_ kind: AgentKind) -> [ProgramCommand]? {
         guard let installer, let installation = installation(kind) else { return nil }
-        return installer.removeCommands(kind, executable: installation.executable, keepingMarketplace: keepsMarketplace(kind))
+        return installer.removeCommands(kind, executable: installation.executable)
     }
 
     /// Installs Roga's hooks in each agent in turn, going on to the next when
@@ -541,187 +493,31 @@ public final class AgentProvider {
     }
 
     /// Removes Roga's hooks from an agent, and then checks its hooks again.
-    /// The jj workspaces switch keeps what it turned on (decision 166).
     @discardableResult
     func removeHooks(_ kind: AgentKind) async -> Bool {
-        let keepsMarketplace = keepsMarketplace(kind)
-        return await work(.remove, on: [kind]) { installer, kind, executable in
-            try await installer.remove(kind, executable: executable, keepingMarketplace: keepsMarketplace)
+        await work(.remove, on: [kind]) { installer, kind, executable in
+            try await installer.remove(kind, executable: executable)
         }
     }
 
-    /// Whether removing an agent's hooks leaves the `roga` marketplace, which
-    /// Claude Code's does while the jj workspaces switch is on.
-    private func keepsMarketplace(_ kind: AgentKind) -> Bool {
-        kind == .claude && makesJJWorkspaces
-    }
-
-    // MARK: jj workspaces
-
-    /// Why the jj workspaces switch can't be used: it needs Claude Code, jj,
-    /// and the helper that the worktree hooks run.
-    enum WorkspacesBlock: Equatable {
-        case noClaudeCode
-        case noJJ
-        case noHelper
-    }
-
-    /// Why the jj workspaces switch can't be used now, or nil when it can,
-    /// which it is too while Roga still looks for Claude Code or jj.
-    var workspacesBlock: WorkspacesBlock? {
-        if lookups[.claude] != nil, installation(.claude) == nil { return .noClaudeCode }
-        if jjFound == false { return .noJJ }
-        if helperPath == nil { return .noHelper }
-        return nil
-    }
-
-    /// The repositories where turning the switch on turns the workspaces
-    /// plugin on: those that jj shares where it isn't on yet, while Roga has
-    /// a jj to run.
-    var workspacesToTurnOn: [String] {
-        guard jjFound == true else { return [] }
-        return jjRepositories.filter { !workspacesOn.contains($0) }
-    }
-
-    /// Takes the open repositories that jj shares, by their main folders,
-    /// from the repository list, then reads where the workspaces plugin is on.
-    func setJJRepositories(_ folders: [String]) {
-        guard folders != jjRepositories else { return }
-        jjRepositories = folders
-        readWorkspaces()
-    }
-
-    /// Turns the jj workspaces switch on or off (decision 166), and then
-    /// turns the workspaces plugin on in each open repository that jj
-    /// shares, or off in each where Roga turned it on.
-    func setMakesJJWorkspaces(_ isOn: Bool) {
-        defaults.set(isOn, forKey: AgentPreferences.makesJJWorkspacesKey)
-        makesJJWorkspaces = isOn
-        applyJJWorkspaces()
-    }
-
-    /// Does what the switch says, as it does when it's flipped, and as Try
-    /// Again does after a failure. It waits for what the switch did before,
-    /// and goes by the switch as it is when its turn comes, so that flipping
-    /// it on and off quickly doesn't install and then uninstall.
-    func applyJJWorkspaces() {
-        afterWorkspacesWork { [self] in
-            if makesJJWorkspaces {
-                await turnOnJJWorkspaces()
-            } else {
-                await turnOffJJWorkspaces()
-            }
-        }
-    }
-
-    /// Runs `work` once the work on the workspaces plugin before it is done.
-    private func afterWorkspacesWork(_ work: @escaping @MainActor () async -> Void) {
-        let previous = workspacesTask
-        workspacesTask = Task {
-            await previous?.value
-            await work()
-        }
-    }
-
-    /// Turns the workspaces plugin on in each open repository that jj shares,
-    /// and notes them all as ones Roga turned it on in, including any where
-    /// someone had turned it off by hand, since the switch asks for all of
-    /// them.
-    private func turnOnJJWorkspaces() async {
-        workspacesWork = nil
-        guard workspacesBlock == nil, let installer, let executable = installation(.claude)?.executable else { return }
-        remember(jjRepositories)
-        let folders = workspacesToTurnOn
-        guard !folders.isEmpty else { return }
-        await runWorkspaces(turningOn: true) {
-            try await installer.turnOnWorkspaces(in: folders, executable: executable)
-        }
-    }
-
-    /// Turns the workspaces plugin off in every repository Roga turned it on
-    /// in that still has it, open or not, and in each open one that has it.
-    /// Removes the `roga` marketplace too while Claude Code doesn't have
-    /// Roga's status hooks, so that nothing of Roga's stays in it. Workspaces
-    /// the plugin made stay where they are.
-    private func turnOffJJWorkspaces() async {
-        workspacesWork = nil
-        guard let installer, let executable = installation(.claude)?.executable else { return }
-        let remembered = defaults.stringArray(forKey: AgentPreferences.jjWorkspacesKey) ?? []
-        let candidates = jjRepositories + remembered.filter { !jjRepositories.contains($0) }
-        let on = await HookInstaller.workspacesAreOn(in: candidates)
-        let folders = candidates.filter { on.contains($0) }
-        let removesMarketplace = hookStatus[.claude] == .notInstalled
-        if !folders.isEmpty || removesMarketplace {
-            let worked = await runWorkspaces(turningOn: false) {
-                try await installer.turnOffWorkspaces(in: folders, executable: executable, removingMarketplace: removesMarketplace)
-            }
-            // What failed stays noted, so that Try Again finds it.
-            guard worked else { return }
-        }
-        defaults.removeObject(forKey: AgentPreferences.jjWorkspacesKey)
-    }
-
-    /// Runs commands that turn the workspaces plugin on or off, saying so in
-    /// `workspacesWork` while they run and how they failed if they did, then
-    /// reads where it's on again.
-    @discardableResult
-    private func runWorkspaces(turningOn: Bool, _ run: () async throws -> Void) async -> Bool {
-        workspacesWork = turningOn ? .turningOn : .turningOff
-        var worked = true
-        do {
-            try await run()
-            workspacesWork = nil
-        } catch let error as HookInstallError {
-            workspacesWork = .failed(turningOn: turningOn, folder: error.command.directory, words: error.message)
-            worked = false
-        } catch {
-            workspacesWork = .failed(turningOn: turningOn, folder: nil, words: "Claude Code didn't finish.")
-            worked = false
-        }
-        readWorkspaces()
-        return worked
-    }
-
-    /// Reads where the workspaces plugin is on, then, while the switch is
-    /// on, turns it on in any repository that jj shares and that Roga hasn't
-    /// turned it on in before. That's how a repository added later, or one
-    /// that starts using jj, gets it. Roga never turns it on twice in the
-    /// same repository by itself, so where someone turned it off by hand, it
-    /// stays off until the switch is turned off and on again.
-    private func readWorkspaces() {
-        let folders = jjRepositories
-        let jjLookup = jjLookup
-        Task {
-            jjFound = await jjLookup?.value != nil
-            let on = await HookInstaller.workspacesAreOn(in: folders)
-            guard folders == jjRepositories else { return }
-            workspacesOn = on
-            turnOnWorkspacesInNewRepositories()
-        }
-    }
-
-    private func turnOnWorkspacesInNewRepositories() {
-        guard usesAgents, makesJJWorkspaces, workspacesBlock == nil, workspacesWork?.isWorking != true,
-              let installer, let executable = installation(.claude)?.executable
+    /// Takes the jj workspaces plugin of Roga 0.0.18 to 0.0.20 out of each
+    /// repository where Roga turned it on (decision 174), and the `roga`
+    /// marketplace too while Claude Code doesn't have Roga's status hooks,
+    /// since the plugin may be all it was added for. The repositories stay
+    /// noted until it works, so a failure is tried again at the next launch.
+    /// The plugin's hooks don't run in the meantime, because its files are
+    /// gone, so there's nothing to tell anyone.
+    private func removeRetiredPlugin() {
+        guard retiredPluginTask == nil, let installer, let executable = installation(.claude)?.executable,
+              let folders = defaults.stringArray(forKey: AgentPreferences.retiredPluginFoldersKey)
         else { return }
-        let remembered = Set(defaults.stringArray(forKey: AgentPreferences.jjWorkspacesKey) ?? [])
-        let new = workspacesToTurnOn.filter { !remembered.contains($0) }
-        guard !new.isEmpty else { return }
-        remember(new)
-        afterWorkspacesWork { [self] in
-            // The switch may have gone off while this waited.
-            guard makesJJWorkspaces else { return }
-            await runWorkspaces(turningOn: true) {
-                try await installer.turnOnWorkspaces(in: new, executable: executable)
-            }
+        let removesMarketplace = hookStatus[.claude] == .notInstalled
+        retiredPluginTask = Task {
+            do {
+                try await installer.removeRetiredPlugin(from: folders, executable: executable, removingMarketplace: removesMarketplace)
+                defaults.removeObject(forKey: AgentPreferences.retiredPluginFoldersKey)
+            } catch {}
         }
-    }
-
-    /// Notes the repositories where Roga turned the workspaces plugin on.
-    private func remember(_ folders: [String]) {
-        guard !folders.isEmpty else { return }
-        let remembered = defaults.stringArray(forKey: AgentPreferences.jjWorkspacesKey) ?? []
-        defaults.set(remembered + folders.filter { !remembered.contains($0) }, forKey: AgentPreferences.jjWorkspacesKey)
     }
 
     private func work(
@@ -787,9 +583,7 @@ public final class AgentProvider {
             if !keepingFailure, case .failed(let action, _)? = hookWork[kind], Self.offeredAction(status, for: kind) != action {
                 hookWork[kind] = nil
             }
-            // Once Roga has found Claude Code, the switch can turn the
-            // workspaces plugin on in repositories that opened before.
-            if kind == .claude { readWorkspaces() }
+            if kind == .claude { removeRetiredPlugin() }
         }
     }
 
@@ -810,9 +604,9 @@ public final class AgentProvider {
     /// Writes the plugin and the launcher, away from the main actor, and says
     /// why it couldn't.
     @concurrent
-    private static func writeFiles(_ installer: HookInstaller, helperPath: String, git: String, jj: String?) async -> String? {
+    private static func writeFiles(_ installer: HookInstaller, helperPath: String) async -> String? {
         do {
-            try installer.writeFiles(helperPath: helperPath, git: git, jj: jj)
+            try installer.writeFiles(helperPath: helperPath)
             return nil
         } catch {
             return "Couldn't write the hooks' files in \(installer.pluginsFolder.path(percentEncoded: false)): \(error.localizedDescription)"
@@ -864,14 +658,8 @@ public final class AgentProvider {
         codexDefaultModel: String?? = nil,
         codexMCPServers: [String]? = nil,
         programs: Programs?? = nil,
-        installCommands: [AgentKind: [ProgramCommand]]? = nil,
-        jjFound: Bool?? = nil,
-        makesJJWorkspaces: Bool? = nil,
-        workspacesWork: WorkspacesWork?? = nil
+        installCommands: [AgentKind: [ProgramCommand]]? = nil
     ) {
-        if let jjFound { self.jjFound = jjFound }
-        if let makesJJWorkspaces { self.makesJJWorkspaces = makesJJWorkspaces }
-        if let workspacesWork { self.workspacesWork = workspacesWork }
         if let installCommands { shownInstallCommands = installCommands }
         if let codexMCPServers { self.codexMCPServers = codexMCPServers }
         if let lookups { self.lookups = lookups }

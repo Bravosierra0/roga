@@ -235,11 +235,6 @@ public struct WorkspaceView: View {
                 await list.connect(git: git, showing: Set([window?.selection?.repository, requested].compactMap(\.self)))
             }
         }
-        // Claude Code's worktrees become jj workspaces in the repositories
-        // jj shares, as they open (decision 160).
-        .onChange(of: list.jjFolders, initial: true) { _, folders in
-            agents.setJJRepositories(folders)
-        }
     }
 
     /// Takes folders asked for from outside Roga that are sent to this
