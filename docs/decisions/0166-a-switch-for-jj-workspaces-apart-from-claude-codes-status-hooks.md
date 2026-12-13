@@ -1,6 +1,6 @@
 # 166. A switch for jj workspaces, apart from Claude Code's status hooks
 
-Accepted on 2026-12-10. It changes how [decision 160](0160-make-claude-codes-worktrees-jj-workspaces-in-repositories-jj-shares.md) turns the `roga-jj-workspaces` plugin on and off. The plugin, the helper's `worktree` commands and the launcher stay as decision 160 has them.
+Accepted on 2026-12-10. Superseded by [decision 174](0174-stop-making-claude-codes-worktrees-jj-workspaces.md), which removes the switch and the plugin. It changes how [decision 160](0160-make-claude-codes-worktrees-jj-workspaces-in-repositories-jj-shares.md) turns the `roga-jj-workspaces` plugin on and off. The plugin, the helper's `worktree` commands and the launcher stay as decision 160 has them.
 
 ## Context
 

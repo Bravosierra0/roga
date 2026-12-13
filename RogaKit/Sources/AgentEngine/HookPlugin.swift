@@ -50,17 +50,11 @@ public enum HookPlugin {
 
     static let description = "Tells Roga when an agent is working, waiting for you or finished, so Roga can show it beside the worktree."
 
-    /// The second plugin in the marketplace, which makes Claude Code's
-    /// worktrees jj workspaces (decision 160). Its hooks replace Claude
-    /// Code's own `git worktree add`, and Claude Code doesn't fall back to
-    /// that once a `WorktreeCreate` hook is on, so it's installed in each
-    /// repository jj shares, at local scope, and nowhere else. Codex doesn't
-    /// get it, so it has no `.codex-plugin` manifest.
-    public static let workspacesPluginName = "roga-jj-workspaces"
-    public static let workspacesPluginID = "\(workspacesPluginName)@\(marketplaceName)"
-    /// Raise this whenever a file of the workspaces plugin changes.
-    public static let workspacesVersion = "1.0.0"
-    static let workspacesDescription = "Claude Code's worktrees become jj workspaces. Roga turns this on in repositories that use jj."
+    /// A second plugin that Roga 0.0.18 to 0.0.20 had in the marketplace,
+    /// which made Claude Code's worktrees jj workspaces (decision 160). Roga
+    /// only names it to take it out again (decision 174).
+    static let retiredPluginName = "roga-jj-workspaces"
+    static let retiredPluginID = "\(retiredPluginName)@\(marketplaceName)"
 
     /// One file of the plugin.
     public struct File: Sendable, Hashable {
@@ -76,18 +70,11 @@ public enum HookPlugin {
                 ("name", .string(marketplaceName)),
                 ("description", .string("Roga's hooks, which tell Roga what Claude Code and Codex are doing.")),
                 ("owner", .object([("name", .string("Roga"))])),
-                ("plugins", .array([
-                    .object([
-                        ("name", .string(pluginName)),
-                        ("source", .string("./\(pluginName)")),
-                        ("description", .string(description)),
-                    ]),
-                    .object([
-                        ("name", .string(workspacesPluginName)),
-                        ("source", .string("./\(workspacesPluginName)")),
-                        ("description", .string(workspacesDescription)),
-                    ]),
-                ])),
+                ("plugins", .array([.object([
+                    ("name", .string(pluginName)),
+                    ("source", .string("./\(pluginName)")),
+                    ("description", .string(description)),
+                ])])),
             ]))),
             File(path: "\(pluginName)/.claude-plugin/plugin.json", contents: render(.object([
                 ("name", .string(pluginName)),
@@ -120,21 +107,6 @@ public enum HookPlugin {
                     ("timeout", .int(event == "SessionEnd" || event == "Interrupt" ? 3 : 5)),
                 ]
             })),
-            File(path: "\(workspacesPluginName)/.claude-plugin/plugin.json", contents: render(.object([
-                ("name", .string(workspacesPluginName)),
-                ("version", .string(workspacesVersion)),
-                ("description", .string(workspacesDescription)),
-                ("author", .object([("name", .string("Roga"))])),
-            ]))),
-            File(path: "\(workspacesPluginName)/hooks/hooks.json", contents: render(hooks(["WorktreeCreate", "WorktreeRemove"], description: workspacesDescription) { event in
-                // No timeout, so Claude Code's own ten minutes apply: jj
-                // checks out every file of a large repository.
-                [
-                    ("type", .string("command")),
-                    ("command", .string(launcher)),
-                    ("args", .array(["worktree", event == "WorktreeCreate" ? "create" : "remove"].map(JSON.string))),
-                ]
-            })),
         ]
     }
 
@@ -143,40 +115,23 @@ public enum HookPlugin {
     /// because Roga moved or was deleted. An agent shows an error for a hook
     /// that fails, and one that doesn't read its input can break the agent's
     /// pipe, so it always reads it and exits 0.
-    ///
-    /// The one exception is a worktree hook (decision 160). Claude Code has
-    /// no worktree unless the hook makes one, so without the helper it fails
-    /// and says why. The launcher also tells the helper which git and jj
-    /// Roga runs, in `ROGA_GIT` and `ROGA_JJ`, for the worktree hooks.
-    public static func launcherScript(helperPath: String, git: String? = nil, jj: String? = nil) -> [UInt8] {
-        let exports = [("ROGA_GIT", git), ("ROGA_JJ", jj)].compactMap { name, path in
-            path.map { "    export \(name)=\(ShellQuoting.quoted($0))\n" }
-        }.joined()
-        return Array("""
+    public static func launcherScript(helperPath: String) -> [UInt8] {
+        Array("""
             #!/bin/sh
             # Roga writes this file. Claude Code's and Codex's hooks run it, and it
             # passes each event to the helper inside Roga.app. When the helper isn't
-            # there, it reads the event and exits quietly, so the agent carries on,
-            # except that a worktree hook fails, since there's no worktree without it.
+            # there, it reads the event and exits quietly, so the agent carries on.
             helper=\(ShellQuoting.quoted(helperPath))
             if [ -x "$helper" ]; then
-            \(exports)    exec "$helper" "$@"
+                exec "$helper" "$@"
             fi
             cat > /dev/null
-            if [ "$1" = worktree ]; then
-                echo "Roga's helper isn't at $helper. Open Roga, or turn jj workspaces off in this repository with: \(workspacesTurnOffCommand)" >&2
-                exit 1
-            fi
             exit 0
 
             """.utf8)
     }
 
-    /// The command that turns the workspaces plugin off in the repository
-    /// it runs in, as people would type it.
-    static let workspacesTurnOffCommand = "claude plugin uninstall \(workspacesPluginID) --scope local"
-
-    private static func hooks(_ events: [String], description: String = description, handler: (String) -> [(String, JSON)]) -> JSON {
+    private static func hooks(_ events: [String], handler: (String) -> [(String, JSON)]) -> JSON {
         .object([
             ("description", .string(description)),
             ("hooks", .object(events.map { event in

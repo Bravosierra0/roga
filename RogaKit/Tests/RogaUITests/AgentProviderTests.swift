@@ -548,183 +548,67 @@ struct AgentProviderTests {
         #expect(AgentProvider.standardSupportFolder.lastPathComponent == (Bundle.main.bundleIdentifier ?? "sh.roga.app"))
     }
 
-    // MARK: jj workspaces (decision 166)
+    // MARK: The plugin Roga no longer has (decision 174)
 
-    /// A fake Claude Code body that turns the workspaces plugin on and off
-    /// in the folder it runs in, the way Claude Code writes it in
-    /// `.claude/settings.local.json`. A `fail-on` file in a repository makes
-    /// turning it on there fail.
-    private var workspacesBody: String {
-        """
-        if [ "$1" = "plugin" ] && [ "$3" = "\(HookPlugin.workspacesPluginID)" ]; then
-            if [ -f fail-on ]; then echo 'Plugin "roga-jj-workspaces" not found in marketplace "roga"' >&2; exit 1; fi
-            if [ "$2" = "install" ]; then /bin/mkdir -p .claude; echo '{"enabledPlugins":{"\(HookPlugin.workspacesPluginID)":true}}' > .claude/settings.local.json; fi
-            if [ "$2" = "uninstall" ]; then /bin/rm -f .claude/settings.local.json; fi
+    /// A fake Claude Code body that takes the jj workspaces plugin out of the
+    /// folder it runs in, the way Claude Code does, or fails while that
+    /// folder has a `fail` file.
+    private let retiredPluginBody = """
+        if [ "$1 $2 $3" = "plugin uninstall roga-jj-workspaces@roga" ]; then
+            if [ -f fail ]; then echo 'No room left on the disk' >&2; exit 1; fi
+            echo '{"enabledPlugins":{}}' > .claude/settings.local.json
             exit 0
         fi
         """
+
+    /// A repository's folder with the plugin turned on, as Roga 0.0.20 left it.
+    private func repositoryWithTheRetiredPlugin() throws -> String {
+        let folder = try AgentTestSupport.folder()
+        try FileManager.default.createDirectory(atPath: folder + "/.claude", withIntermediateDirectories: true)
+        try #"{"enabledPlugins":{"roga-jj-workspaces@roga":true}}"#
+            .write(toFile: folder + "/.claude/settings.local.json", atomically: true, encoding: .utf8)
+        return folder
     }
 
-    /// A provider with the fake agents, a fake jj, and a helper, done looking
-    /// for jj too.
-    private func startedWithJJ(switchOn: Bool = false) async throws -> AgentProvider {
-        try AgentTestSupport.script("""
-            if [ "$1" = "--version" ]; then echo 'jj 0.48.0'; exit 0; fi
-            exit 1
-            """, named: "jj", in: bin)
-        if switchOn { defaults.set(true, forKey: AgentPreferences.makesJJWorkspacesKey) }
-        let provider = try await started(helperPath: "/Applications/Roga.app/Contents/Helpers/roga", claudeBody: workspacesBody)
-        #expect(await AgentTestSupport.eventually { provider.jjFound == true })
-        return provider
+    private func retiredPluginRuns() -> [[String]] {
+        AgentTestSupport.runs(in: log).filter { $0.contains("roga-jj-workspaces@roga") || $0.starts(with: ["plugin", "marketplace"]) }
     }
 
-    /// Two folders that stand for repositories jj shares.
-    private func repositories() throws -> (String, String) {
-        (try AgentTestSupport.folder(), try AgentTestSupport.folder())
-    }
-
-    private func workspacesRuns() -> [[String]] {
-        AgentTestSupport.runs(in: log).filter { $0.contains(HookPlugin.workspacesPluginID) || $0.starts(with: ["plugin", "marketplace"]) }
-    }
-
-    @Test func theSwitchTurnsThePluginOnAndOffInEachJJRepository() async throws {
+    @Test func takesTheRetiredPluginOutWhereRogaTurnedItOn() async throws {
         defer { clean() }
-        let provider = try await startedWithJJ()
-        let (one, two) = try repositories()
-        provider.setJJRepositories([one, two])
-        #expect(provider.workspacesBlock == nil)
-        #expect(!provider.makesJJWorkspaces)
-        // Off, nothing is turned on by itself.
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(workspacesRuns().isEmpty)
+        let (one, two) = (try repositoryWithTheRetiredPlugin(), try repositoryWithTheRetiredPlugin())
+        defaults.set([one, two], forKey: AgentPreferences.retiredPluginFoldersKey)
+        defaults.set(true, forKey: AgentPreferences.legacyMakesJJWorkspacesKey)
+        let provider = try await started(claudeBody: retiredPluginBody)
+        await provider.retiredPluginTask?.value
 
-        provider.setMakesJJWorkspaces(true)
-        await provider.workspacesTask?.value
-        #expect(provider.workspacesWork == nil)
-        #expect(AgentPreferences.makesJJWorkspaces(in: defaults))
-        #expect(await AgentTestSupport.eventually { provider.workspacesOn == [one, two] })
-        let on = ["plugin", "install", HookPlugin.workspacesPluginID, "--scope", "local"]
-        #expect(workspacesRuns() == [["plugin", "marketplace", "add", support + "/plugins"], on, on])
-        #expect(defaults.stringArray(forKey: AgentPreferences.jjWorkspacesKey) == [one, two])
-
-        // Claude Code's status hooks aren't installed, so turning it off
-        // takes the marketplace away too.
-        try "".write(toFile: log, atomically: true, encoding: .utf8)
-        provider.setMakesJJWorkspaces(false)
-        await provider.workspacesTask?.value
-        #expect(provider.workspacesWork == nil)
-        #expect(await AgentTestSupport.eventually { provider.workspacesOn.isEmpty })
-        let off = ["plugin", "uninstall", HookPlugin.workspacesPluginID, "--scope", "local"]
-        #expect(workspacesRuns() == [off, off, ["plugin", "marketplace", "remove", "roga"]])
-        #expect(defaults.object(forKey: AgentPreferences.jjWorkspacesKey) == nil)
+        // Claude Code's status hooks aren't installed, so the marketplace
+        // goes too.
+        let uninstall = ["plugin", "uninstall", "roga-jj-workspaces@roga", "--scope", "local"]
+        #expect(retiredPluginRuns() == [uninstall, uninstall, ["plugin", "marketplace", "remove", "roga"]])
+        #expect(defaults.object(forKey: AgentPreferences.retiredPluginFoldersKey) == nil)
+        #expect(defaults.object(forKey: AgentPreferences.legacyMakesJJWorkspacesKey) == nil)
     }
 
-    @Test func turningItOffReachesRepositoriesThatArentOpenAnyMore() async throws {
+    @Test func triesTheRetiredPluginAgainAtTheNextLaunchAfterAFailure() async throws {
         defer { clean() }
-        let provider = try await startedWithJJ()
-        let (one, two) = try repositories()
-        provider.setJJRepositories([one, two])
-        provider.setMakesJJWorkspaces(true)
-        await provider.workspacesTask?.value
-        #expect(await AgentTestSupport.eventually { provider.workspacesOn == [one, two] })
+        let one = try repositoryWithTheRetiredPlugin()
+        try "".write(toFile: one + "/fail", atomically: true, encoding: .utf8)
+        defaults.set([one], forKey: AgentPreferences.retiredPluginFoldersKey)
+        let provider = try await started(claudeBody: retiredPluginBody)
+        await provider.retiredPluginTask?.value
+        #expect(defaults.stringArray(forKey: AgentPreferences.retiredPluginFoldersKey) == [one])
 
-        provider.setJJRepositories([one])
-        provider.setMakesJJWorkspaces(false)
-        await provider.workspacesTask?.value
-        #expect(await HookInstaller.workspacesAreOn(in: [one, two]).isEmpty)
+        try FileManager.default.removeItem(atPath: one + "/fail")
+        let next = try await started(claudeBody: retiredPluginBody)
+        await next.retiredPluginTask?.value
+        #expect(defaults.object(forKey: AgentPreferences.retiredPluginFoldersKey) == nil)
     }
 
-    @Test func whileItsOnARepositoryGetsThePluginOnceAsItOpens() async throws {
+    @Test func runsNothingWhereRogaNeverTurnedTheRetiredPluginOn() async throws {
         defer { clean() }
-        let provider = try await startedWithJJ(switchOn: true)
-        let (one, two) = try repositories()
-        provider.setJJRepositories([one])
-        #expect(await AgentTestSupport.eventually { provider.workspacesOn == [one] })
-
-        // Someone turned it off by hand there, and it stays off as another
-        // repository opens and gets it.
-        try FileManager.default.removeItem(atPath: one + "/.claude/settings.local.json")
-        provider.setJJRepositories([one, two])
-        #expect(await AgentTestSupport.eventually { provider.workspacesOn == [two] })
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(provider.workspacesOn == [two])
-
-        // Turning the switch on again asks for every open one.
-        provider.setMakesJJWorkspaces(false)
-        provider.setMakesJJWorkspaces(true)
-        await provider.workspacesTask?.value
-        #expect(await AgentTestSupport.eventually { provider.workspacesOn == [one, two] })
-    }
-
-    @Test func statusHooksLeaveTheJJWorkspacesAlone() async throws {
-        defer { clean() }
-        let provider = try await startedWithJJ(switchOn: true)
-        let (one, _) = try repositories()
-        provider.setJJRepositories([one])
-        #expect(await AgentTestSupport.eventually { provider.workspacesOn == [one] })
-        await provider.workspacesTask?.value
-
-        // Install no longer turns anything on in a repository, and Remove
-        // keeps the marketplace the workspaces plugin comes from.
-        #expect(try #require(provider.installCommands(.claude)).allSatisfy { $0.directory == nil })
-        #expect(try #require(provider.removeCommands(.claude)).map(\.arguments) == [["plugin", "uninstall", HookPlugin.pluginID, "--scope", "user"]])
-        try "".write(toFile: log, atomically: true, encoding: .utf8)
-        #expect(await provider.removeHooks(.claude))
-        #expect(workspacesRuns().isEmpty)
-        #expect(provider.workspacesOn == [one])
-
-        // With the switch off, Remove takes the marketplace too.
-        provider.setMakesJJWorkspaces(false)
-        await provider.workspacesTask?.value
-        #expect(try #require(provider.removeCommands(.claude)).last?.arguments == ["plugin", "marketplace", "remove", "roga"])
-    }
-
-    @Test func aFailureSaysWhereAndInClaudeCodesWords() async throws {
-        defer { clean() }
-        let provider = try await startedWithJJ()
-        let (one, _) = try repositories()
-        try "".write(toFile: one + "/fail-on", atomically: true, encoding: .utf8)
-        provider.setJJRepositories([one])
-        provider.setMakesJJWorkspaces(true)
-        await provider.workspacesTask?.value
-        let words = #"Plugin "roga-jj-workspaces" not found in marketplace "roga""#
-        #expect(provider.workspacesWork == .failed(turningOn: true, folder: one, words: words))
-        let name = (one as NSString).lastPathComponent
-        #expect(AgentSummaries.workspacesFailure(provider.workspacesWork) == "Couldn't turn jj workspaces on in \(name): \(words).")
-
-        // Try Again does it again, and works once the cause has gone.
-        try FileManager.default.removeItem(atPath: one + "/fail-on")
-        provider.applyJJWorkspaces()
-        await provider.workspacesTask?.value
-        #expect(provider.workspacesWork == nil)
-        #expect(await AgentTestSupport.eventually { provider.workspacesOn == [one] })
-    }
-
-    @Test func theSwitchSaysWhatItNeeds() throws {
-        defer { clean() }
-        // Providers that never start, so that nothing they look for comes
-        // back and replaces what the test sets.
-        let helper = "/Applications/Roga.app/Contents/Helpers/roga"
-        let provider = AgentTestSupport.provider(support: support, helperPath: helper, defaults: defaults, codexHome: codexHome)
-        let claude = AgentInstallation(kind: .claude, executable: bin + "/claude", version: AgentVersion(major: 2, minor: 1, patch: 290))
-        // While Roga still looks, it says nothing.
-        #expect(provider.workspacesBlock == nil)
-
-        provider.setStateForTests(lookups: [.claude: .found(claude)], jjFound: true)
-        #expect(provider.workspacesBlock == nil)
-        #expect(AgentSummaries.workspacesHelp(provider.workspacesBlock) == SettingsItem.makesJJWorkspaces.help)
-
-        provider.setStateForTests(jjFound: false)
-        #expect(provider.workspacesBlock == .noJJ)
-        #expect(AgentSummaries.workspacesHelp(provider.workspacesBlock) == "Requires jj.")
-
-        provider.setStateForTests(lookups: [.claude: .notFound], jjFound: true)
-        #expect(provider.workspacesBlock == .noClaudeCode)
-        #expect(AgentSummaries.workspacesHelp(provider.workspacesBlock) == "Requires Claude Code.")
-
-        // A build without the helper that the worktree hooks run.
-        let noHelper = AgentTestSupport.provider(support: support, defaults: defaults, codexHome: codexHome)
-        noHelper.setStateForTests(lookups: [.claude: .found(claude)], jjFound: true)
-        #expect(noHelper.workspacesBlock == .noHelper)
+        let provider = try await started(claudeBody: retiredPluginBody)
+        #expect(provider.retiredPluginTask == nil)
+        #expect(retiredPluginRuns().isEmpty)
     }
 }

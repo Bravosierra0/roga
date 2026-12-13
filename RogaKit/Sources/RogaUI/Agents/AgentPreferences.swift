@@ -32,15 +32,13 @@ enum AgentPreferences {
     /// The instructions for the message's style. While it's absent, they're
     /// Roga's own, `CommitMessagePrompt.defaultStyle`.
     static let instructionsKey = "generateInstructions"
-    /// Whether Claude Code's worktrees become jj workspaces in the
-    /// repositories jj shares, through the plugin Roga turns on in each one
-    /// (decision 166). A Bool, off unless someone turned it on.
-    static let makesJJWorkspacesKey = "makesJJWorkspaces"
-    /// The main folders of the repositories where Roga turned on the plugin
-    /// that makes Claude Code's worktrees jj workspaces, as an array of
-    /// paths, so that it does that by itself only once in each (decision
-    /// 160). Turning the switch off empties it.
-    static let jjWorkspacesKey = "jjWorkspacesTurnedOn"
+    /// The main folders of the repositories where Roga 0.0.18 to 0.0.20
+    /// turned on the plugin that made Claude Code's worktrees jj workspaces,
+    /// as an array of paths. Roga takes the plugin out of each, then removes
+    /// the key (decision 174).
+    static let retiredPluginFoldersKey = "jjWorkspacesTurnedOn"
+    /// The switch that turned that plugin on, which Settings no longer has.
+    static let legacyMakesJJWorkspacesKey = "makesJJWorkspaces"
 
     /// The program someone chose for an agent, as a path. While it's absent,
     /// Roga finds the agent itself.
@@ -59,11 +57,6 @@ enum AgentPreferences {
     /// Whether Roga uses agents.
     static func usesAgents(in defaults: UserDefaults = .standard) -> Bool {
         defaults.object(forKey: usesAgentsKey) as? Bool ?? true
-    }
-
-    /// Whether Claude Code's worktrees become jj workspaces.
-    static func makesJJWorkspaces(in defaults: UserDefaults = .standard) -> Bool {
-        defaults.object(forKey: makesJJWorkspacesKey) as? Bool ?? false
     }
 
     /// Whether Generate sends recent subjects.
@@ -130,7 +123,7 @@ enum AgentPreferences {
             (defaults.object(forKey: legacyEnabledKey(kind)) as? Bool).map { (kind: kind, isOn: $0) }
         }
         let generate = defaults.string(forKey: legacyGenerateAgentKey)
-        let others = [legacyShowsMarksKey, legacyShowsGenerateButtonKey] + legacyKinds.flatMap { [legacyExtraArgumentsKey($0), legacyTimeLimitKey($0)] }
+        let others = [legacyShowsMarksKey, legacyShowsGenerateButtonKey, legacyMakesJJWorkspacesKey] + legacyKinds.flatMap { [legacyExtraArgumentsKey($0), legacyTimeLimitKey($0)] }
         defer {
             for kind in legacyKinds { defaults.removeObject(forKey: legacyEnabledKey(kind)) }
             defaults.removeObject(forKey: legacyGenerateAgentKey)
