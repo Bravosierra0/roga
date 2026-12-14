@@ -2,7 +2,7 @@
 
 Boards for a message box that floats at the foot of the graph, the way an agent app's prompt does, and for what the rest of the window becomes around it. They're on the Workspace page of Roga's [design canvas](https://claude.ai/artifact/4WQVua6gwKqSBoiRdf2FhX#page-workspace), and [`boards.py`](boards.py) draws every board.
 
-They start from the window as it is on main at 1440 by 900. With the uncommitted row selected, it has two rows of controls before any history, five rows of history, and the message in a corner of the file list. What's going on with one worktree is spread over its tab, the branch row, the first row of history and the message box.
+They start from the window as it was before decision 175 at 1440 by 900. With the uncommitted row selected, it had two rows of controls before any history, five rows of history, and the message in a corner of the file list. What was going on with one worktree was spread over its tab, the branch row, the first row of history and the message box.
 
 The composer brings those together in three parts:
 
@@ -23,33 +23,27 @@ After those come the composer in every state, in both appearances, three options
 
 ## Decided
 
-- **D, starting with C.** Decided on December 14, 2026. C is built, as [decision 175](../../decisions/0175-float-the-commit-message-over-a-graph-beside-the-review.md) has it, and D's live rows aren't. T3 for the title row and R1 for the refs are still only suggested, so the refs panel stays.
+- **D, starting with C.** Decided on December 14, 2026. C is built as [decision 175](../../decisions/0175-float-the-commit-message-over-a-graph-beside-the-review.md) has it, and the rest of D as [decision 176](../../decisions/0176-a-row-in-history-for-every-busy-worktree-in-place-of-the-tabs.md) does, with T3 for the title row and R1 for the refs.
 
-What's built differs from the boards in a few ways. The lip isn't tinted amber or red, and only its words have color. The short relative time on each row isn't there, and the author, date and hash give way by width, as they always have. Maximize covers history with the old layout.
+What's built differs from the boards in a few ways:
 
-## What the live rows need
+- The lip isn't tinted amber or red, and only its words have color.
+- The short relative time on each commit's row isn't there. The author, date and hash give way by width, as they always have, and beside the review there's room for the hash alone.
+- Maximize covers history with the old layout.
+- The repository's name in the title row opens a menu of every worktree, which the boards have no place for, since only the busy ones have rows.
+- With more than six rows for worktrees, or three in a narrow window, the last one shows the rest.
+- The refs card keeps what the panel did: folders, the branches only on remotes, submodules, picking several branches and the menus. A click on a branch leaves it open. What the branch's popover said is behind **Details** at its foot.
 
-Most of D's data is there already:
+## What the live rows needed
 
-- **Commits.** Worktrees share one object database and one set of branches, so one `git rev-list` covers them all. `HistoryLoader` starts from `HEAD` and every branch, remote branch and tag, so history already has the commits of every worktree that's on a branch.
-- **Uncommitted files.** Git has no command that reports them for every worktree. `git worktree list --porcelain` gives each one's folder, `HEAD` and branch, and `git status` has to run in each. `RepositoryList` already does that for the sidebar and the tabs, and one FSEvents stream for each repository says which worktree to look at again ([decision 49](../../decisions/0049-look-again-at-what-changes-on-disk.md)).
-
-Three things are missing:
-
-- **More than one row above the commits.** `RepositoryModel` has at most one, at row 0, and one `WorkingTreeLine` from it to `HEAD`. D needs a row and a line for each worktree, and each line has to keep clear of the others as well as of the commits' lanes. They can still be drawn over the `LaneLayout`, so history isn't laid out again when a worktree changes.
-- **Worktrees with a detached `HEAD`.** Commits there that no branch, remote branch or tag leads to aren't in history. Each worktree's `HEAD`, which `git worktree list` gives, has to be one of `HistoryLoader`'s tips.
-- **Branches far down.** `WorkingTreeLine` cuts a line longer than 100 rows into two arrows, so the live row of a worktree on an old branch won't visibly reach its commit.
-
-## What D would still change
-
-- [Decision 95](../../decisions/0095-a-repositorys-worktrees-as-tabs.md) and the tabs, which D replaces with live rows.
-- [Decision 120](../../decisions/0120-say-how-far-the-branch-is-from-main-and-make-its-menu-a-popover.md) and the branch popover, which R1 grows into.
+- **More than one row above the commits.** `WorkingTreeLines` draws a row and a line for each worktree over the `LaneLayout`, so history isn't laid out again when a worktree changes. Each line keeps clear of the others and of the commits' lanes.
+- **Worktrees with a detached `HEAD`.** History starts from each worktree's `HEAD` as well as the refs, so commits there that no ref leads to are in it, and it's the same history in every worktree.
+- **Branches far down.** A line longer than 100 rows is cut into two arrows, as the graph's own lines are, so the row of a worktree on an old branch doesn't visibly reach its commit.
+- **No more looks at the disk.** The rows use the uncommitted files that `RepositoryList` already counts for the sidebar.
 
 ## Still to decide
 
-- **Author, date and hash.** The boards show them only for the selected commit. As built, they come back as history gets wider, and a new window has room for none of them.
 - **One place for Push and Pull.** The strip shows whichever comes next, so you can't click either from memory.
-- **Many worktrees.** The boards have four live rows. With a dozen, they'd push history down, so they would need a limit or a fold.
 
 ## Regenerating the boards
 
