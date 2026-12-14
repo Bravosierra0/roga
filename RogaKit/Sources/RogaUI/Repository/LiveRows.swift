@@ -39,6 +39,11 @@ struct LiveWorktree: Equatable {
         facts.hasConflicts || facts.unfinished?.hasConflicts == true
     }
 
+    /// Whether an agent there waits for an answer.
+    var isWaiting: Bool {
+        if case .waiting = agent?.summary.state { true } else { false }
+    }
+
     /// How much it needs someone, the most first, which decides the rows that
     /// stay when there are too many: an agent that waits, then conflicts, then
     /// an agent at work, then one that finished, then uncommitted files, then
@@ -106,16 +111,18 @@ enum TopRow: Equatable {
     ///
     /// With more than `limit` of them, the last row says how many more there
     /// are. The ones someone has opened stay, so that a click never folds a
-    /// row, and then the ones that need someone most.
+    /// row, and so do the ones where an agent waits, however many that is.
+    /// What room is left goes to the ones that need someone most.
     static func rows(for worktrees: [LiveWorktree], keeping kept: Set<String>, limit: Int, showsAll: Bool) -> [TopRow] {
         guard worktrees.count > limit else { return worktrees.map { .worktree($0.path) } }
         if showsAll { return worktrees.map { .worktree($0.path) } + [.fewer] }
+        func stays(_ worktree: LiveWorktree) -> Bool { kept.contains(worktree.path) || worktree.isWaiting }
         let byNeed = worktrees.enumerated().sorted { first, second in
-            let (a, b) = (kept.contains(first.element.path), kept.contains(second.element.path))
+            let (a, b) = (stays(first.element), stays(second.element))
             if a != b { return a }
             return (first.element.urgency, first.offset) < (second.element.urgency, second.offset)
         }
-        let room = max(limit - 1, worktrees.count { kept.contains($0.path) })
+        let room = max(limit - 1, worktrees.count(where: stays))
         let shown = Set(byNeed.prefix(room).map(\.element.path))
         guard shown.count < worktrees.count else { return worktrees.map { .worktree($0.path) } }
         return worktrees.filter { shown.contains($0.path) }.map { .worktree($0.path) } + [.more(worktrees.count - shown.count)]

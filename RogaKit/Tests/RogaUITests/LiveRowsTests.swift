@@ -65,6 +65,16 @@ struct LiveRowsTests {
         #expect(rows(worktrees, keeping: ["a", "b", "c", "d", "e"]) == worktrees.map { .worktree($0.path) })
     }
 
+    /// However many rows someone has opened, an agent that waits isn't folded
+    /// away.
+    @Test func aWorktreeWhereAnAgentWaitsStays() {
+        var worktrees = ["a", "b", "c", "d"].map { Self.worktree($0, files: 1) }
+        worktrees.append(Self.worktree("waiting", agent: .waiting(.permission)))
+        #expect(rows(worktrees, keeping: ["a", "c"]) == [.worktree("a"), .worktree("c"), .worktree("waiting"), .more(2)])
+        worktrees.append(Self.worktree("asking", agent: .waiting(.question)))
+        #expect(rows(worktrees, keeping: ["a"]) == [.worktree("a"), .worktree("waiting"), .worktree("asking"), .more(3)])
+    }
+
     @Test func theFoldRowSaysHowManyMore() {
         #expect(RepositoryModel.foldTitle(.more(1), isJJ: false) == "1 more worktree")
         #expect(RepositoryModel.foldTitle(.more(4), isJJ: true) == "4 more workspaces")
