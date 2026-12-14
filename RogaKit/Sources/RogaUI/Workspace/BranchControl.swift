@@ -226,6 +226,7 @@ struct BranchControl: View {
                 .font(.system(size: 13, design: .monospaced))
             Text("detached")
                 .foregroundStyle(.secondary)
+                .padding(.leading, Self.nameGap)
         } else {
             Text(worktree.title)
                 .truncationMode(.middle)

@@ -107,9 +107,10 @@ final class CommitCellView: NSView {
     /// worktree's row that says what an agent does (decision 176).
     var label: NSView? {
         didSet {
-            guard label !== oldValue else { return }
-            // The label may be in another row's cell by now.
-            if let oldValue, oldValue.superview === self { oldValue.removeFromSuperview() }
+            // The label may be in another row's cell by now, the one this cell
+            // has as well as the one it had.
+            guard label !== oldValue || (label != nil && label?.superview !== self) else { return }
+            if let oldValue, oldValue !== label, oldValue.superview === self { oldValue.removeFromSuperview() }
             if let label {
                 label.autoresizingMask = []
                 addSubview(label)
@@ -120,7 +121,9 @@ final class CommitCellView: NSView {
     }
 
     private func placeLabel() {
-        guard let label, let content else { return }
+        // A reloaded list gives a label to one cell while the cell it was in
+        // still has it, until that one gets its own row's.
+        guard let label, label.superview === self, let content else { return }
         let layout = CommitRowLayout(content: content, size: bounds.size)
         label.frame = NSRect(x: layout.subjectX, y: 0, width: max(0, layout.subjectMaxX - layout.subjectX), height: bounds.height)
     }

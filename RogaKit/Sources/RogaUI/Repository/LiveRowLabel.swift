@@ -38,6 +38,10 @@ struct LiveRowLabel: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
+            // In the list's selected row SwiftUI takes the row for one filled
+            // with the accent color, and turns gray words white. History's
+            // selection is a light gray.
+            .environment(\.backgroundProminence, .standard)
         }
     }
 

@@ -256,6 +256,10 @@ final class CardPopoverController<Content: View>: NSObject {
     /// Whether the card is over what it hangs from, so that it grows and
     /// shrinks from its bottom.
     private var isOverAnchor = false
+    /// Where the card's window belongs, which it isn't always at: it slides to
+    /// it as it opens, and the hosting view that fills it makes it larger by
+    /// itself as the content grows, keeping its top.
+    private var restingFrame = CGRect.zero
     private var monitor: Any?
     /// Watches for the menu that opened the card to give up the keys.
     private var keysFromMenu: NSObjectProtocol?
@@ -313,6 +317,7 @@ final class CardPopoverController<Content: View>: NSObject {
         panel.contentView = host
         let frame = Self.frame(of: host.fittingSize, placement: placement, from: box, in: window)
         isOverAnchor = (placement == .below || placement == .above) && frame.midY > box.midY
+        restingFrame = frame
         self.panel = panel
         self.host = host
 
@@ -347,6 +352,12 @@ final class CardPopoverController<Content: View>: NSObject {
             context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.3, 1)
             panel.animator().alphaValue = 1
             panel.animator().setFrame(frame, display: true)
+        } completionHandler: { [weak self, weak panel] in
+            // Content that arrived on the way has given it another size.
+            MainActor.assumeIsolated {
+                guard let self, let panel, panel === self.panel, panel.frame != self.restingFrame else { return }
+                panel.setFrame(self.restingFrame, display: true)
+            }
         }
         watch(window)
     }
@@ -408,10 +419,10 @@ final class CardPopoverController<Content: View>: NSObject {
     /// its top for a card under the view or beside it, and its bottom for one
     /// over it. The size is the window's, with the room for the shadow.
     private func resize(to size: CGSize) {
-        guard let panel, size != panel.frame.size, size.width > 0, size.height > 0 else { return }
-        let frame = panel.frame
-        let y = isOverAnchor ? frame.minY : frame.maxY - size.height
-        panel.setFrame(CGRect(x: frame.minX, y: y, width: size.width, height: size.height), display: true)
+        guard let panel, size.width > 0, size.height > 0 else { return }
+        restingFrame = Self.frame(restingFrame, resizedTo: size, keepsBottom: isOverAnchor)
+        guard panel.frame != restingFrame else { return }
+        panel.setFrame(restingFrame, display: true)
     }
 
     /// The window for a card of this size, with the room for its shadow,
@@ -445,6 +456,12 @@ final class CardPopoverController<Content: View>: NSObject {
         x = min(max(x, screen.minX + margin), screen.maxX - margin - card.width)
         y = min(max(y, screen.minY + margin), screen.maxY - margin - card.height)
         return CGRect(x: x - room.leading, y: y - room.bottom, width: size.width, height: size.height)
+    }
+
+    /// A card's window at another size, with its bottom where it was, or its
+    /// top.
+    static func frame(_ frame: CGRect, resizedTo size: CGSize, keepsBottom: Bool) -> CGRect {
+        CGRect(x: frame.minX, y: keepsBottom ? frame.minY : frame.maxY - size.height, width: size.width, height: size.height)
     }
 
     /// Where a card under or over a view starts: at the view's leading edge,

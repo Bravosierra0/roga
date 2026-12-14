@@ -718,6 +718,40 @@ struct CommitTableBadgeTests {
         #expect(three - two == two - one)
     }
 
+    /// A reload gives a row's label to another cell before the cell it was in
+    /// gets its own row, which mustn't place or lose it.
+    @Test func aLabelStaysWithTheCellThatGotItLast() {
+        func content(_ badge: String) -> CommitRowContent {
+            CommitRowContent(shortID: "", badges: [.init(title: badge, kind: .branch)], subject: "")
+        }
+        let (first, second) = (CommitCellView(), CommitCellView())
+        let (short, long) = (NSView(), NSView())
+        for cell in [first, second] { cell.setFrameSize(NSSize(width: 600, height: CommitCellView.height)) }
+        func fill(_ cell: CommitCellView, _ badge: String, _ label: NSView) {
+            cell.content = content(badge)
+            cell.label = label
+        }
+        fill(first, "a", short)
+        fill(second, "a-much-longer-branch", long)
+        let (shortX, longX) = (short.frame.minX, long.frame.minX)
+        #expect(shortX < longX)
+
+        // The rows swap cells.
+        fill(second, "a", short)
+        fill(first, "a-much-longer-branch", long)
+        #expect(short.superview === second)
+        #expect(long.superview === first)
+        #expect(short.frame.minX == shortX)
+        #expect(long.frame.minX == longX)
+
+        // The short one goes to the first cell, and then back to the second,
+        // which had it all along.
+        fill(first, "a", short)
+        fill(second, "a", short)
+        #expect(short.superview === second)
+        #expect(short.frame.minX == shortX)
+    }
+
     @Test func aBadgesTooltipSaysWhatItStandsFor() throws {
         let cell = CommitCellView()
         cell.frame = NSRect(x: 0, y: 0, width: 1200, height: 28)
