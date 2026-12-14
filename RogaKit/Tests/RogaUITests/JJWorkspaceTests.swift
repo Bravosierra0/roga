@@ -108,6 +108,21 @@ struct JJWorkspaceTests {
         #expect(agent.lanes?.lines.isEmpty == false)
     }
 
+    /// A clone that jj has just been set up in is still on git's branch until
+    /// jj moves its working copy.
+    @Test func theMainWorkspacesChangeHasNoCommitsRowWhileGitIsOnABranchThere() async throws {
+        let repository = try await JJRepository.make()
+        let git = try await TestGit.make()
+        try await git.run(GitCommand("symbolic-ref", "HEAD", "refs/heads/main", in: repository.main))
+        let main = try await model(in: repository.main)
+        let agent = try await model(in: repository.agent)
+        #expect(agent.history?.refs.worktrees.count == 2)
+        #expect(agent.history?.refs.detachedHeads.count == 1)
+        #expect(!rows(agent).values.contains { $0.badges.contains { $0.title == "default@" } })
+        // So the graph stays still as the window goes between them.
+        #expect(Set(rows(agent).keys) == Set(rows(main).keys))
+    }
+
     @Test func aChangeWithNoDescriptionSaysSo() async throws {
         let repository = try await JJRepository.make()
         try await repository.jj("new", "main", "--no-edit")

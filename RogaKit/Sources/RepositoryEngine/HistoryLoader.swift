@@ -147,7 +147,7 @@ struct HistoryLoader: Sendable {
         files stored: CommitGraph?,
         yield: @Sendable (History) -> Void
     ) async throws {
-        let tips = Self.tips(refs) + (jj?.extraTips(besidesWorkspacesAt: [directory] + refs.detachedHeads.keys) ?? [])
+        let tips = Self.tips(refs) + (jj?.extraTips(besidesWorkspacesAt: [directory] + refs.worktrees) ?? [])
         let newer = try await newerCommits(tips: tips, graph: stored)
         let graph = try (stored ?? CommitGraph(format: location.format)).adding(newer)
 

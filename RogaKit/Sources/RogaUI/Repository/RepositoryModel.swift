@@ -2161,7 +2161,7 @@ final class RepositoryModel {
         workingCopy = nil
         guard let jj = history.jj else { return }
         let own = jj.workspace(at: worktree)
-        let haveRows = jj.workspaces(at: history.refs.detachedHeads.keys)
+        let haveRows = jj.workspaces(at: history.refs.worktrees)
         for workspace in jj.workspaces where workspace != own && !haveRows.contains(workspace.name) {
             guard let commit = jj.shownCommit(of: workspace) else { continue }
             workspaceBadges[commit, default: []].append(CommitRowContent.Badge(title: workspace.name + "@", kind: .workspace))
