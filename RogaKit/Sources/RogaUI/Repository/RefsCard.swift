@@ -1714,7 +1714,7 @@ struct RefsButton: View {
         .opensOnPress(isOpen)
         .help("\(title) (\(RepositoryCommands.goToRefShortcut.symbols))")
         .accessibilityLabel(title)
-        .cardPopover(isPresented: isOpen, takesKeys: true) {
+        .cardPopover(isPresented: isOpen, motion: .drawer, takesKeys: true) {
             RefsCard(model: model, worktree: worktree, repositoryName: repositoryName, folderName: folderName, actions: actions, showWorktree: showWorktree)
         }
     }

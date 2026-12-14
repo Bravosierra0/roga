@@ -108,7 +108,7 @@ struct BranchControl: View {
             .accessibilityHint(jj == nil ? "Lists branches, worktrees, tags and stashes" : "Lists bookmarks, workspaces and tags")
             // Roga's own card rather than the system's popover, which zooms
             // in and out from its arrow (decision 139).
-            .cardPopover(isPresented: showsRefs, placement: cardPlacement, takesKeys: true) {
+            .cardPopover(isPresented: showsRefs, placement: cardPlacement, motion: .drawer, takesKeys: true) {
                 RefsCard(model: model, worktree: worktree, repositoryName: repositoryName, folderName: folderName, actions: actions, showWorktree: showWorktree)
             }
             // Views of their own, since one view shows one popover. Renaming

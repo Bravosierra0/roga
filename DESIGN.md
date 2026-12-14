@@ -449,7 +449,7 @@ In the About window the house stands on a hill in the landing page's dusk, drawn
 
 ### Motion
 
-Motion is short and eased out. Fades and fills take 0.12 to 0.2 seconds, a chevron turns in 0.18 seconds, and panels resize in 0.22 seconds. Counts change with a snappy numeric transition. Larger arrivals, such as a sidebar row appearing or a Setup screen sliding in, use smooth curves of 0.35 to 0.6 seconds. Every animation has a Reduce Motion version: movement is removed or becomes a fade, and anything that loops holds a still frame.
+Motion is short and eased out. Fades and fills take 0.12 to 0.2 seconds, a chevron turns in 0.18 seconds, and panels resize in 0.22 seconds. The refs card slides out of the branch's name as a drawer does in 0.2 seconds. Counts change with a snappy numeric transition. Larger arrivals, such as a sidebar row appearing or a Setup screen sliding in, use smooth curves of 0.35 to 0.6 seconds. Every animation has a Reduce Motion version: movement is removed or becomes a fade, and anything that loops holds a still frame.
 
 ## Do's and Don'ts
 

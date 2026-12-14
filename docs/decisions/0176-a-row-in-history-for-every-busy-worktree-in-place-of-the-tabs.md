@@ -38,6 +38,8 @@ Most of what rows for the other worktrees need was there. Worktrees share one ob
 
 Clicking a worktree shows it and closes the card. Clicking a branch or a tag selects its commit in history and leaves the card open, so several can be looked at in a row, and so that a double-click still checks a branch out and Command-click still picks several. Return goes to the first match and closes it. A command from a row's menu closes the card first, and what it opens goes where the card was.
 
+**It slides out of the name as a drawer does,** at its full height and in 0.2 seconds, with what isn't out yet cut off at the edge it comes from. Roga's other cards fade in over 6 points ([decision 139](0139-draw-the-branch-rows-popovers-as-rogas-own-cards.md)), which hardly shows on a card this tall. The shadow on the name's side comes in once the card is out. It still goes at once, and for someone who asked for less motion, it only fades in.
+
 **The same card opens from a button at the end of the title row,** where the panel's button was, and with Option-Command-F, in a window of any width. A bare repository has no branch to open it from, so there it's the only way in.
 
 ## What we left out
@@ -55,3 +57,5 @@ Clicking a worktree shows it and closes the card. Clicking a branch or a tag sel
 - The top of history changes as agents start and finish, so the first commit isn't always on the same line of the window.
 - From one jj workspace, history no longer has a row for another one's working copy as a change. So you can't start a change on it or rebase onto it from there, and a click shows that workspace instead.
 - A worktree that has nothing going on isn't in history or the title row. It's in the menu on the repository's name, in the card and, if it lists worktrees, in the sidebar.
+- Every card's window is now where it belongs from the start, and the card comes in inside it. The window itself used to slide in, toward the size it had when it set out. This card learns how tall it is only once its rows are laid out, so the slide took it up to 261 points out of place, and it jumped back when the slide was over.
+- The first time the card opens in a worktree, its lists are read while it slides out, and it goes on from where it is to its new height. In a repository with about a thousand branches and tags, they can arrive after it's out, and then it grows at once.
