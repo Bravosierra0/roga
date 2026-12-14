@@ -1,0 +1,351 @@
+import AgentHooks
+import AppKit
+import CommitGraph
+import Foundation
+import GitCore
+import GitRunner
+import RepositoryEngine
+import TestSupport
+import Testing
+@testable import HistoryUI
+@testable import RogaUI
+
+/// The rows at the top of history for the worktrees that have something going
+/// on (decision 176).
+@Suite(.timeLimit(.minutes(1)))
+struct LiveRowsTests {
+    static func worktree(_ path: String, files: Int = 0, agent: AgentPhase? = nil, hasConflicts: Bool = false, branch: String? = nil) -> LiveWorktree {
+        let worktree = Worktree(path: path, branch: branch.map { Ref.branchPrefix + $0 })
+        let line = agent.flatMap { phase in
+            AgentLine([WorktreeAgent(id: SessionKey(host: .claude, id: path), host: .claude, phase: phase, since: .now, activity: "Run the tests")])
+        }
+        return LiveWorktree(facts: WorktreeFacts(worktree: worktree, uncommittedFiles: files, hasConflicts: hasConflicts, agent: line?.summary), agent: line)
+    }
+
+    private func rows(_ worktrees: [LiveWorktree], keeping kept: Set<String> = [], limit: Int = 3, showsAll: Bool = false) -> [TopRow] {
+        TopRow.rows(for: worktrees, keeping: kept, limit: limit, showsAll: showsAll)
+    }
+
+    // MARK: Which rows there are
+
+    @Test func aWorktreeHasARowWhileSomethingGoesOnThere() {
+        #expect(!Self.worktree("a").isLive)
+        #expect(Self.worktree("a", files: 1).isLive)
+        #expect(Self.worktree("a", agent: .working).isLive)
+        #expect(Self.worktree("a", agent: .finished(failed: false)).isLive)
+        #expect(!Self.worktree("a", agent: .idle).isLive)
+    }
+
+    @Test func everyWorktreeHasARowWhileTheyFit() {
+        let worktrees = ["a", "b", "c"].map { Self.worktree($0, files: 1) }
+        #expect(rows(worktrees) == [.worktree("a"), .worktree("b"), .worktree("c")])
+        #expect(rows(worktrees, showsAll: true) == [.worktree("a"), .worktree("b"), .worktree("c")])
+    }
+
+    /// The last row says how many more there are, and the rest stay in git's
+    /// order, whichever of them needs someone most.
+    @Test func theRowsThatNeedSomeoneStayPastTheLimit() {
+        let worktrees = [
+            Self.worktree("files", files: 1),
+            Self.worktree("finished", agent: .finished(failed: false)),
+            Self.worktree("working", agent: .working),
+            Self.worktree("conflict", files: 1, hasConflicts: true),
+            Self.worktree("waiting", agent: .waiting(.permission)),
+        ]
+        #expect(rows(worktrees) == [.worktree("conflict"), .worktree("waiting"), .more(3)])
+        #expect(rows(worktrees, limit: 4) == [.worktree("working"), .worktree("conflict"), .worktree("waiting"), .more(2)])
+        #expect(rows(worktrees, showsAll: true) == worktrees.map { .worktree($0.path) } + [.fewer])
+    }
+
+    @Test func aWorktreeSomeoneOpenedStays() {
+        let worktrees = ["a", "b", "c", "d", "e"].map { Self.worktree($0, agent: .working) }
+        #expect(rows(worktrees, keeping: ["d"]) == [.worktree("a"), .worktree("d"), .more(3)])
+        // Even when there's more of them than rows.
+        #expect(rows(worktrees, keeping: ["b", "c", "d"]) == [.worktree("b"), .worktree("c"), .worktree("d"), .more(2)])
+        #expect(rows(worktrees, keeping: ["a", "b", "c", "d", "e"]) == worktrees.map { .worktree($0.path) })
+    }
+
+    @Test func theFoldRowSaysHowManyMore() {
+        #expect(RepositoryModel.foldTitle(.more(1), isJJ: false) == "1 more worktree")
+        #expect(RepositoryModel.foldTitle(.more(4), isJJ: true) == "4 more workspaces")
+        #expect(RepositoryModel.foldTitle(.fewer, isJJ: false) == "Show fewer worktrees")
+    }
+
+    // MARK: What a row says
+
+    @Test func anAgentsWordsFollowItsMark() throws {
+        let working = try #require(LiveRowWords(Self.worktree("a", files: 3, agent: .working)))
+        #expect(working.mark == .agent(.working))
+        #expect(working.words == "Run the tests")
+        #expect(working.badge == .uncommitted(3))
+        let waiting = try #require(LiveRowWords(Self.worktree("a", agent: .waiting(.permission))))
+        #expect(waiting.words == "Approval required: Run the tests")
+        #expect(waiting.badge == nil)
+        #expect(LiveRowWords(Self.worktree("a", files: 3)) == nil)
+    }
+
+    /// A blue dot means that nobody has looked, so it goes once someone has,
+    /// while what the agent said stays for a moment.
+    @Test func aFinishedAgentsDotGoesOnceItsSeen() throws {
+        var worktree = Self.worktree("a", agent: .finished(failed: false))
+        #expect(try #require(LiveRowWords(worktree)).mark == .agent(.finished))
+        worktree.facts.agent = nil
+        #expect(try #require(LiveRowWords(worktree)).mark == nil)
+        #expect(try #require(LiveRowWords(Self.worktree("a", agent: .finished(failed: true)))).mark == .failed)
+    }
+
+    /// Conflicts show over an agent at work, and an agent that waits shows over
+    /// them, as on a tab.
+    @Test func conflictsShowUnlessAnAgentWaits() {
+        #expect(LiveRowWords(Self.worktree("a", files: 1, agent: .working, hasConflicts: true)) == nil)
+        #expect(LiveRowWords(Self.worktree("a", files: 1, agent: .waiting(.question), hasConflicts: true)) != nil)
+    }
+
+    // MARK: In history
+
+    /// A repository with a linked worktree for each of these branches, the
+    /// first commit's model, and its worktrees as git lists them.
+    private func makeModel(branches: [String], detached: Bool = false) async throws -> (model: RepositoryModel, worktrees: [LiveWorktree]) {
+        let folder = try makeTemporaryFolder()
+        let repository = folder + "/basic"
+        let git = try await TestGit.make()
+        _ = try await git.run(GitCommand("clone", "--quiet", "--no-local", try await Fixture.repository("basic"), repository))
+        for branch in branches {
+            _ = try await git.run(GitCommand("worktree", "add", "--quiet", "-b", branch, folder + "/" + branch, "HEAD~1", in: repository))
+        }
+        if detached {
+            _ = try await git.run(GitCommand("worktree", "add", "--quiet", "--detach", folder + "/detached", "HEAD", in: repository))
+        }
+        let session = try await RepositorySession.open(containing: repository, git: git)
+        let worktrees = try await session.worktrees()
+        let model = RepositoryModel(session: session, worktree: worktrees[0].path, keepsCommitGraphCurrent: { false })
+        await model.load()
+        return (model, worktrees.map { LiveWorktree(facts: WorktreeFacts(worktree: $0)) })
+    }
+
+    @Test func eachWorktreeWithFilesHasARowInGitsOrder() async throws {
+        var (model, worktrees) = try await makeModel(branches: ["one", "two"])
+        let commits = model.rowCount
+        model.show(liveWorktrees: worktrees)
+        #expect(model.rowCount == commits)
+
+        worktrees[2].facts.uncommittedFiles = 2
+        worktrees[2].stagedFiles = 1
+        model.show(liveWorktrees: worktrees)
+        #expect(model.topRows == [.worktree(worktrees[2].path)])
+        let two = model.rowContent(0)
+        #expect(two.subject == "2 uncommitted files, 1 staged")
+        #expect(two.badges.map(\.title) == ["two"])
+        #expect(two.badges.map(\.kind) == [.branch])
+        #expect(two.dot == .hollow)
+        #expect(model.workingTreeRow == nil)
+
+        worktrees[1].facts.uncommittedFiles = 1
+        model.show(liveWorktrees: worktrees)
+        #expect(model.topRows == [.worktree(worktrees[1].path), .worktree(worktrees[2].path)])
+        // Each has a line of its own, down to the same commit.
+        let columns = [model.rowContent(0), model.rowContent(1)].compactMap(\.lanes?.column)
+        #expect(Set(columns).count == 2)
+        #expect(model.otherWorktree(atRow: 0) == worktrees[1].path)
+        #expect(model.otherWorktree(atRow: 2) == nil)
+    }
+
+    /// This worktree's row has its branch's badge filled, with no ring around
+    /// its dot, and is the only one whose changes the panels show.
+    @Test func thisWorktreesRowIsAmongThem() async throws {
+        var (model, worktrees) = try await makeModel(branches: ["one"])
+        worktrees[1].facts.uncommittedFiles = 1
+        model.show(liveWorktrees: worktrees)
+        model.show(uncommittedFiles: 3, staged: 2)
+        #expect(model.topRows == worktrees.map { .worktree($0.path) })
+        #expect(model.workingTreeRow == 0)
+        let own = model.rowContent(0)
+        #expect(own.subject == "3 uncommitted files, 2 staged")
+        #expect(own.badges.map(\.kind) == [.currentBranch])
+        #expect(!own.isCurrent)
+        #expect(model.otherWorktree(atRow: 0) == nil)
+    }
+
+    @Test func aRepositoryWithOneWorktreeDoesntNameIt() async throws {
+        let (model, worktrees) = try await makeModel(branches: [])
+        model.show(liveWorktrees: worktrees)
+        model.show(uncommittedFiles: 1)
+        #expect(model.rowContent(0).badges.isEmpty)
+        #expect(model.rowContent(0).subject == "1 uncommitted file")
+    }
+
+    @Test func anAgentGivesAWorktreeWithNoChangesARow() async throws {
+        var (model, worktrees) = try await makeModel(branches: ["one"], detached: true)
+        let line = Self.worktree("a", agent: .working).agent
+        let detached = try #require(worktrees.firstIndex { $0.facts.worktree.branch == nil })
+        worktrees[detached].agent = line
+        worktrees[detached].facts.agent = line?.summary
+        model.show(liveWorktrees: worktrees)
+        #expect(model.topRows == [.worktree(worktrees[detached].path)])
+        let row = model.rowContent(0)
+        #expect(row.dot == .small)
+        #expect(row.badges.map(\.kind) == [.otherDetachedHead])
+        #expect(row.badges.first?.title == worktrees[detached].facts.worktree.title)
+        #expect(model.agentWords(atRow: 0)?.words == "Run the tests")
+        #expect(row.subject?.hasPrefix("Claude Code is working") == true)
+    }
+
+    /// The commit someone reads stays selected as rows come and go above it.
+    @Test func theSelectionStaysOnItsCommit() async throws {
+        var (model, worktrees) = try await makeModel(branches: ["one", "two"])
+        model.show(liveWorktrees: worktrees)
+        model.selectRow(2)
+        let commit = try #require(model.commit(atRow: 2))
+        worktrees[1].facts.uncommittedFiles = 1
+        worktrees[2].facts.uncommittedFiles = 1
+        model.show(liveWorktrees: worktrees)
+        #expect(model.selectedRows == [4])
+        #expect(model.commit(atRow: 4) == commit)
+        worktrees[1].facts.uncommittedFiles = 0
+        model.show(liveWorktrees: worktrees)
+        #expect(model.selectedRows == [3])
+        #expect(model.commit(atRow: 3) == commit)
+    }
+
+    /// Another worktree's row above this one's moves the selection with it.
+    @Test func theSelectionStaysOnThisWorktreesRow() async throws {
+        var (model, worktrees) = try await makeModel(branches: ["one"])
+        // As the window has it while it shows the linked worktree.
+        model = RepositoryModel(session: model.session, worktree: worktrees[1].path, keepsCommitGraphCurrent: { false })
+        await model.load()
+        model.show(liveWorktrees: worktrees)
+        model.show(uncommittedFiles: 1)
+        model.selectWorkingTreeRow()
+        #expect(model.selectedRows == [0])
+        worktrees[0].facts.uncommittedFiles = 1
+        model.show(liveWorktrees: worktrees)
+        #expect(model.workingTreeRow == 1)
+        #expect(model.selectedRows == [1])
+        #expect(model.selectedChanges.isSelected)
+    }
+
+    @Test func theFoldRowOpensAndCloses() async throws {
+        var (model, worktrees) = try await makeModel(branches: ["one", "two", "three", "four"])
+        for index in worktrees.indices where index > 0 { worktrees[index].facts.uncommittedFiles = 1 }
+        model.topRowLimit = RepositoryModel.mostTopRowsWhenShort
+        model.show(liveWorktrees: worktrees)
+        #expect(model.topRows == [.worktree(worktrees[1].path), .worktree(worktrees[2].path), .more(2)])
+        #expect(model.isFoldRow(2))
+        #expect(model.rowContent(2).fold == .folded)
+        #expect(model.rowContent(2).subject == "2 more worktrees")
+        #expect(model.rowContent(2).dot == .none)
+        model.toggleTopRows()
+        #expect(model.rowOffset == 5)
+        #expect(model.rowContent(4).fold == .open)
+        model.toggleTopRows()
+        #expect(model.rowOffset == 3)
+        // With room beside the panels, all of them fit.
+        model.topRowLimit = RepositoryModel.mostTopRows
+        #expect(model.topRows == worktrees.dropFirst().map { .worktree($0.path) })
+    }
+}
+
+/// How the list treats the rows above the first commit.
+@Suite(.timeLimit(.minutes(1)))
+struct CommitTableTopRowsTests {
+    /// A list in a window that's never on screen, whose first rows are
+    /// worktrees', with a fold row after them.
+    @MainActor final class List {
+        var before = 3
+        var labels: [Int: NSView] = [:]
+        var selected: [IndexSet] = []
+        private(set) lazy var controller = CommitTableController(source: CommitTableController.Source(
+            count: { [unowned self] in before + 200 },
+            content: { [unowned self] row in
+                var content = CommitRowContent(shortID: "", subject: "\(row - before)", isWorkingTree: row < before)
+                if row == before - 1 { content.fold = .folded }
+                return content
+            },
+            loadText: { _ in [] },
+            selectRows: { [unowned self] in selected.append($0) }
+        ))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+
+        init() {
+            controller.source.rowsBeforeCommits = { [unowned self] in before }
+            controller.source.label = { [unowned self] in labels[$0] }
+            window.isReleasedWhenClosed = false
+            window.contentView = controller.scrollView
+            controller.reloadData()
+            controller.scrollView.layoutSubtreeIfNeeded()
+        }
+
+        var table: NSTableView { controller.scrollView.documentView as! NSTableView }
+
+        func propose(_ rows: IndexSet) -> IndexSet {
+            controller.tableView(table, selectionIndexesForProposedSelection: rows)
+        }
+
+        func cell(_ row: Int) -> CommitCellView? {
+            table.view(atColumn: 0, row: row, makeIfNecessary: true) as? CommitCellView
+        }
+    }
+
+    @Test func noneOfThemIsOneOfSeveral() {
+        let list = List()
+        list.controller.select(row: 0)
+        #expect(list.propose(IndexSet(0...5)) == IndexSet(3...5))
+        #expect(list.propose([0, 1]) == [1])
+        list.controller.select(rows: [4, 5])
+        #expect(list.propose([1, 4, 5]) == [1])
+        #expect(list.propose([1]) == [1])
+        #expect(list.propose([4, 6]) == [4, 6])
+    }
+
+    @Test func theFoldRowCantBeSelected() {
+        let list = List()
+        list.controller.select(row: 1)
+        #expect(list.propose([2]) == [1])
+        list.controller.select(rows: [4, 5])
+        #expect(list.propose([2, 4, 5]) == [4, 5])
+    }
+
+    /// Someone who has scrolled down to read keeps the same commits in view.
+    @Test func commitsStayInPlaceAsRowsComeAndGo() throws {
+        let list = List()
+        let clipView = list.controller.scrollView.contentView
+        clipView.scroll(to: NSPoint(x: 0, y: 50 * CommitCellView.height + 7))
+        let first = list.controller.rowsInView.lowerBound - list.before
+        list.before = 5
+        list.controller.reloadData()
+        #expect(list.controller.rowsInView.lowerBound - list.before == first)
+        #expect(clipView.bounds.minY == 52 * CommitCellView.height + 7)
+        list.before = 1
+        list.controller.reloadData()
+        #expect(clipView.bounds.minY == 48 * CommitCellView.height + 7)
+    }
+
+    /// At the top of the list, a new row is there to see.
+    @Test func theTopOfTheListStaysAtTheTop() {
+        let list = List()
+        let clipView = list.controller.scrollView.contentView
+        let top = clipView.bounds.minY
+        list.before = 4
+        list.controller.reloadData()
+        #expect(clipView.bounds.minY == top)
+    }
+
+    /// A view in a row isn't taken out and put back while the rows stay, which
+    /// would start over what moves in it.
+    @Test func aLabelStaysInItsRowAsTheRowsChange() throws {
+        let list = List()
+        let label = NSView()
+        list.labels[1] = label
+        list.controller.reloadData()
+        let cell = try #require(list.cell(1))
+        #expect(label.superview === cell)
+        #expect(label.frame.minX > 0)
+        #expect(label.frame.width > 100)
+        list.controller.reloadData()
+        #expect(label.superview === cell)
+        #expect(list.cell(1) === cell)
+        list.labels = [:]
+        list.controller.reloadData()
+        #expect(label.superview == nil)
+    }
+}

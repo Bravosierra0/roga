@@ -42,7 +42,7 @@ struct CurrentCommitRowTests {
             flip.translateX(by: 0, yBy: CGFloat(Self.height))
             flip.scaleX(by: 1, yBy: -1)
             flip.concat()
-            LaneRenderer.draw(row, at: Self.origin, height: CGFloat(Self.height), isHollow: isHollow, isCurrent: isCurrent, ringColor: ringColor, isImmutable: isImmutable)
+            LaneRenderer.draw(row, at: Self.origin, height: CGFloat(Self.height), dot: isHollow ? .hollow : .filled, isCurrent: isCurrent, ringColor: ringColor, isImmutable: isImmutable)
             NSGraphicsContext.restoreGraphicsState()
         }
 

@@ -408,32 +408,19 @@ extension RepositoryModel {
         forRow row: Int,
         badge: CommitRowContent.Badge?,
         pasteboard: NSPasteboard = .general,
+        worktreeMenu: (String) -> [RefMenu.Entry] = { _ in [] },
         showWorktree: @escaping (String, ObjectID?) -> Void
     ) -> [RefMenu.Entry] {
-        let content = rowContent(row)
-        if content.isWorkingTree {
-            // jj has no stashes, and discards through jj (decision 142).
-            if isJJWorkspace {
-                let canRun = jjEdits.canRun && !workspaceIsStale
-                // An empty working copy has nothing to move or take back.
-                let hasFiles = uncommittedFiles > 0
-                return [
-                    .command("Squash into parent", isEnabled: canRun && hasFiles) { [jjEdits] in jjEdits.run(.squashEverything, .squash) },
-                    .command("New change", isEnabled: canRun) { [jjEdits] in jjEdits.run(.new, .new) },
-                    .divider,
-                    .command("Discard all changes…", isDestructive: true, isEnabled: canRun && hasFiles) { [jjEdits] in
-                        jjEdits.run(.discardEverything, .discardEverything)
-                    },
-                ]
-            }
-            return [
-                .command("Stash changes", isEnabled: canStash) { [weak self] in self?.stashChanges() },
-                .divider,
-                .command("Discard all changes…", isDestructive: true, isEnabled: selectedChanges.canDiscardEverything()) { [selectedChanges] in
-                    selectedChanges.askToDiscardEverything()
-                },
-            ]
+        if topRows.indices.contains(row) {
+            guard let worktree = topRows[row].worktree else { return [] }
+            let commands = worktreeMenu(worktree)
+            guard worktree == self.worktree else { return commands }
+            // With nothing to stash or discard, only what it does with the
+            // worktree is left.
+            let changes = hasWorkingTreeRow ? changesMenuEntries : []
+            return changes + (changes.isEmpty || commands.isEmpty ? [] : [.divider]) + commands
         }
+        let content = rowContent(row)
         guard let commit = commit(atRow: row) else { return [] }
         // A badge says which ref. Elsewhere on the row it's the current branch if
         // that's here, and then local branches, which come first.
@@ -458,6 +445,32 @@ extension RepositoryModel {
         var situation = situation(for: target)
         situation.headContains = situation.relation.map { $0.ahead == 0 } ?? headContains(row: row)
         return HistoryMenu.entries(for: target, in: situation, actions: actions)
+    }
+
+    /// What right-clicking the row of this worktree's uncommitted changes does
+    /// with them.
+    private var changesMenuEntries: [RefMenu.Entry] {
+        // jj has no stashes, and discards through jj (decision 142).
+        if isJJWorkspace {
+            let canRun = jjEdits.canRun && !workspaceIsStale
+            // An empty working copy has nothing to move or take back.
+            let hasFiles = uncommittedFiles > 0
+            return [
+                .command("Squash into parent", isEnabled: canRun && hasFiles) { [jjEdits] in jjEdits.run(.squashEverything, .squash) },
+                .command("New change", isEnabled: canRun) { [jjEdits] in jjEdits.run(.new, .new) },
+                .divider,
+                .command("Discard all changes…", isDestructive: true, isEnabled: canRun && hasFiles) { [jjEdits] in
+                    jjEdits.run(.discardEverything, .discardEverything)
+                },
+            ]
+        }
+        return [
+            .command("Stash changes", isEnabled: canStash) { [weak self] in self?.stashChanges() },
+            .divider,
+            .command("Discard all changes…", isDestructive: true, isEnabled: selectedChanges.canDiscardEverything()) { [selectedChanges] in
+                selectedChanges.askToDiscardEverything()
+            },
+        ]
     }
 
     /// The remotes' branches to choose from when checking out a badge that

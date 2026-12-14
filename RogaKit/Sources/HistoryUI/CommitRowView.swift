@@ -98,9 +98,35 @@ final class CommitCellView: NSView {
             if content != oldValue {
                 needsDisplay = true
                 updateToolTips()
+                placeLabel()
             }
         }
     }
+
+    /// What the row shows after its badges in place of its subject, for a
+    /// worktree's row that says what an agent does (decision 176).
+    var label: NSView? {
+        didSet {
+            guard label !== oldValue else { return }
+            // The label may be in another row's cell by now.
+            if let oldValue, oldValue.superview === self { oldValue.removeFromSuperview() }
+            if let label {
+                label.autoresizingMask = []
+                addSubview(label)
+            }
+            placeLabel()
+            needsDisplay = true
+        }
+    }
+
+    private func placeLabel() {
+        guard let label, let content else { return }
+        let layout = CommitRowLayout(content: content, size: bounds.size)
+        label.frame = NSRect(x: layout.subjectX, y: 0, width: max(0, layout.subjectMaxX - layout.subjectX), height: bounds.height)
+    }
+
+    /// Shows the worktrees that have no row, or folds them up, for VoiceOver.
+    var toggleFold: () -> Void = {}
 
     /// The index of the badge the pointer is over, which has a border.
     var hoveredBadge: Int? {
@@ -123,6 +149,7 @@ final class CommitCellView: NSView {
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         updateToolTips()
+        placeLabel()
     }
 
     /// Where the badges with tooltips are, then the signed commit's shield.
@@ -192,7 +219,7 @@ final class CommitCellView: NSView {
         if let lanes = content.lanes {
             LaneRenderer.draw(
                 lanes, at: CommitRowLayout.graphX, height: bounds.height,
-                isHollow: content.isWorkingTree, isCurrent: content.isCurrent,
+                dot: content.dot, isCurrent: content.isCurrent,
                 ringColor: GitColors.remote(content.currentSlot).mark, isFaded: content.isFaded,
                 isImmutable: content.isImmutable, conflict: content.conflict
             )
@@ -229,7 +256,9 @@ final class CommitCellView: NSView {
         for (index, frame) in layout.badges.enumerated() {
             drawBadge(content.badges[index], in: frame, isHovered: index == hoveredBadge)
         }
-        if let subject = content.subject, layout.subjectMaxX > layout.subjectX {
+        if let fold = content.fold {
+            drawFold(fold, title: content.subject ?? "", layout: layout)
+        } else if label == nil, let subject = content.subject, layout.subjectMaxX > layout.subjectX {
             let style = Self.subjectStyle(of: content)
             if let conflict = content.conflict {
                 drawConflicted(subject, mark: conflict, body: content.body, style: style, layout: layout)
@@ -238,6 +267,37 @@ final class CommitCellView: NSView {
                 if let body = content.body, !body.isEmpty { drawBody(body, after: subject, in: style, layout: layout) }
             }
         }
+    }
+
+    /// The words of the row that shows the rest of the worktrees, after a
+    /// chevron that says which way they go (decision 176).
+    private func drawFold(_ fold: CommitRowContent.Fold, title: String, layout: CommitRowLayout) {
+        var x = layout.subjectX
+        if let chevron = Self.chevron(fold) {
+            draw(chevron, at: x, in: NSRect(x: x, y: 0, width: chevron.size.width, height: bounds.height))
+            x += chevron.size.width + 5
+        }
+        guard x < layout.subjectMaxX else { return }
+        draw(title, at: x, width: layout.subjectMaxX - x, style: Style.uncommittedSubject)
+    }
+
+    private struct ChevronKey: Hashable {
+        var fold: CommitRowContent.Fold
+        var isDark: Bool
+        var theme: ColorTheme
+    }
+
+    private static var chevrons: [ChevronKey: NSImage] = [:]
+
+    private static func chevron(_ fold: CommitRowContent.Fold) -> NSImage? {
+        let isDark = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let key = ChevronKey(fold: fold, isDark: isDark, theme: ColorTheme.current)
+        if let chevron = chevrons[key] { return chevron }
+        let configuration = NSImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [.secondaryLabelColor]))
+        let chevron = (fold == .folded ? Icon.chevronDown : .chevronUp).nsImage?.withSymbolConfiguration(configuration)
+        chevrons[key] = chevron
+        return chevron
     }
 
     /// How a row's subject is drawn.
@@ -455,7 +515,7 @@ final class CommitCellView: NSView {
     fileprivate static func icon(for kind: CommitRowContent.Badge.Kind) -> NSImage? {
         switch kind {
         case .tag: symbol(.tag, size: 8.5, weight: .regular, for: kind)
-        case .currentBranch, .detachedHead, .branch, .remoteBranch, .mark, .currentWorkspace, .workspace: nil
+        case .currentBranch, .detachedHead, .otherDetachedHead, .branch, .remoteBranch, .mark, .currentWorkspace, .workspace: nil
         }
     }
 
@@ -499,8 +559,17 @@ final class CommitCellView: NSView {
     // Each row reads as one piece of text to VoiceOver, since its text is
     // drawn rather than held in text fields.
     override func isAccessibilityElement() -> Bool { true }
-    override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
+    override func accessibilityRole() -> NSAccessibility.Role? { content?.fold == nil ? .staticText : .button }
     override func accessibilityValue() -> Any? { content?.spokenText }
+    override func accessibilityLabel() -> String? { content?.fold == nil ? nil : content?.subject }
+    /// The label says nothing of its own, since the row reads its words.
+    override func accessibilityChildren() -> [Any]? { [] }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard content?.fold != nil else { return false }
+        toggleFold()
+        return true
+    }
 
     /// The font and color for each kind of text.
     struct Style {
@@ -625,6 +694,7 @@ final class CommitCellView: NSView {
             switch badge.kind {
             case .currentBranch, .detachedHead: return look(.here(slot))
             case .branch: return look(.yours(slot))
+            case .otherDetachedHead: return look(.yours(nil))
             // A workspace has no remote, so it's gray: filled for this one,
             // outlined for the others.
             case .currentWorkspace: return look(.here(nil))

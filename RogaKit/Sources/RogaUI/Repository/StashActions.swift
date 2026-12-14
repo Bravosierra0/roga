@@ -88,7 +88,7 @@ extension RepositoryModel {
     /// uncommitted changes, or else the commit `HEAD` is on.
     private func leaveDeletedStash() {
         if hasWorkingTreeRow {
-            selectRow(0)
+            selectWorkingTreeRow()
         } else if let head = history?.refs.head {
             select(commit: head)
         }

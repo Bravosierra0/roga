@@ -303,7 +303,7 @@ private struct WaitingChanges: View {
     /// The color of the uncommitted row's dot, or gray in a file's history
     /// that leaves the row out.
     private var dotColor: Color {
-        guard model.showsWorkingTreeRow, let color = model.rowContent(0).lanes?.color else { return .secondary }
+        guard let row = model.workingTreeRow, let color = model.rowContent(row).lanes?.color else { return .secondary }
         return Palette.lane(color)
     }
 }

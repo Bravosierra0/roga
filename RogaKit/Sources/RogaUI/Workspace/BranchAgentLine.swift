@@ -267,7 +267,7 @@ struct AgentLinePopover: View {
                 if model.uncommittedFiles > 0 {
                     CardDivider()
                     Button(review) {
-                        model.selectRow(0)
+                        model.selectWorkingTreeRow()
                         close()
                     }
                     .buttonStyle(OutlinedButtonStyle(height: 28, isOutlined: false))

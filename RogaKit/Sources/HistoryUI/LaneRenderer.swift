@@ -11,6 +11,8 @@ enum LaneRenderer {
     /// The most columns a row's graph shows.
     static let maxColumns = 10
     private static let dotRadius: CGFloat = 4
+    /// The dot of a worktree's row with nothing uncommitted (decision 176).
+    private static let smallDotRadius: CGFloat = 2.6
     /// How far a diamond's corners are from its middle. It's a little wider
     /// than the dot, which makes them look the same size, and its corners
     /// leave a gap inside the ring, as the dot does (decision 159).
@@ -35,6 +37,18 @@ enum LaneRenderer {
     /// it goes. It's the value that fits how Fork draws these lines.
     private static let flatRun: CGFloat = 0.6
 
+    /// How a row's dot is drawn, apart from what happened to its commit.
+    enum Dot {
+        case filled
+        /// A ring, for a row that isn't a commit. Lines start at its edge, so
+        /// that it stays empty.
+        case hollow
+        /// A small one, for a worktree's row with nothing uncommitted.
+        case small
+        /// None, for a row that only has lines crossing it.
+        case none
+    }
+
     /// The width of a graph that shows `columns` columns.
     static func width(columns: Int) -> CGFloat {
         CGFloat(min(columns, maxColumns)) * spacing
@@ -44,8 +58,7 @@ enum LaneRenderer {
     /// height.
     ///
     /// - Parameters:
-    ///   - isHollow: Whether the dot is a ring, for a row that isn't a commit.
-    ///     Lines start at its edge, so that it stays empty.
+    ///   - dot: How the dot is drawn.
     ///   - isCurrent: Whether a larger ring goes around the dot, for the commit
     ///     `HEAD` is on. Lines stop at the ring, which leaves a gap around the
     ///     dot.
@@ -60,7 +73,7 @@ enum LaneRenderer {
         _ row: LaneLayout.Row,
         at x: CGFloat,
         height: CGFloat,
-        isHollow: Bool = false,
+        dot look: Dot = .filled,
         isCurrent: Bool = false,
         ringColor: NSColor = GitColors.remote(nil).mark,
         isFaded: Bool = false,
@@ -68,6 +81,7 @@ enum LaneRenderer {
         conflict: ConflictMark? = nil
     ) {
         let isConflicted = conflict != nil
+        let isHollow = look == .hollow
         guard let context = NSGraphicsContext.current else { return }
         let columns = min(row.width, maxColumns)
 
@@ -160,6 +174,7 @@ enum LaneRenderer {
         }
 
         func drawDot() {
+            if look == .none { return }
             if conflict?.isRing == true {
                 // A change that carries a conflict from the one where it
                 // starts: a red ring with a small cross in it (decision 145).
@@ -174,6 +189,10 @@ enum LaneRenderer {
                 cross(arm: 3.6, width: 2.2)
             } else if isHollow {
                 stroke(circle.insetBy(dx: lineWidth / 2, dy: lineWidth / 2), color: color(row.color))
+            } else if look == .small {
+                color(row.color).setFill()
+                let inset = dotRadius - smallDotRadius
+                NSBezierPath(ovalIn: circle.insetBy(dx: inset, dy: inset)).fill()
             } else {
                 color(row.color).setFill()
                 mark.fill()

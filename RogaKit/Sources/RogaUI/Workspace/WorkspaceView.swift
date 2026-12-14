@@ -95,6 +95,42 @@ private struct DiskChangesSeen: View {
     }
 }
 
+/// Hands the model of the worktree a window shows what's going on in all of
+/// its repository's worktrees, for their rows at the top of history (decision
+/// 176). It's a view of its own, as `AgentMarksSeen` is, so that what agents
+/// say and the files they change update nothing else in the window.
+private struct LiveWorktreesSeen: View {
+    let repository: ListedRepository
+    /// The folder of the worktree the window shows.
+    let shown: String
+    let model: RepositoryModel
+    let monitor: AgentMonitor
+    let list: RepositoryList
+    /// Whether the rows show what agents are doing, as the sidebar does.
+    var marks = AgentMarksSetting()
+
+    var body: some View {
+        Color.clear
+            .accessibilityHidden(true)
+            .onChange(of: worktrees, initial: true) { _, worktrees in
+                model.show(liveWorktrees: worktrees)
+            }
+    }
+
+    /// Every worktree with files, in the order git lists them.
+    private var worktrees: [LiveWorktree] {
+        WorktreeMenu.facts(of: repository, shown: shown, model: model, agents: marks.monitor(monitor), in: list)
+            .filter { !$0.worktree.isBare && !$0.worktree.isPrunable }
+            .map { facts in
+                LiveWorktree(
+                    facts: facts,
+                    stagedFiles: repository.stagedFiles[facts.worktree.path] ?? 0,
+                    agent: BranchBar.agentLine(worktree: facts.worktree, monitor: monitor, marks: marks, list: list)
+                )
+            }
+    }
+}
+
 /// The contents of a Roga window: the sidebar, and the worktree selected in
 /// it.
 public struct WorkspaceView: View {
@@ -417,6 +453,8 @@ public struct WorkspaceView: View {
             if let selected = window?.selection, let (repository, worktree) = shown, worktree != nil, let model = shownModel {
                 DiskChangesSeen(repository: repository, worktree: selected.worktree, model: model)
                     .id(selected)
+                LiveWorktreesSeen(repository: repository, shown: selected.worktree, model: model, monitor: agentMonitor, list: list)
+                    .id(selected)
             }
         }
         // Without these in a standalone window, Open… opens a new main
@@ -712,6 +750,11 @@ public struct WorkspaceView: View {
                             showWorktree: showWorktree
                         )
                     }
+                }
+                .onChange(of: arrangement, initial: true) {
+                    // History is short over the panels, so it has room for
+                    // fewer worktrees' rows there.
+                    model.topRowLimit = arrangement == .beside ? RepositoryModel.mostTopRows : RepositoryModel.mostTopRowsWhenShort
                 }
                 .environment(\.canMinimizePanels, !fitsPanelsBeside)
                 .focusedSceneValue(\.canMinimizePanels, !fitsPanelsBeside)

@@ -559,8 +559,8 @@ private struct TabMark: View {
     }
 }
 
-/// The number at the end of a tab.
-private struct TabBadge: View {
+/// The number at the end of a tab, or of a worktree's row in history.
+struct TabBadge: View {
     let badge: WorktreeTabs.Badge
 
     var body: some View {

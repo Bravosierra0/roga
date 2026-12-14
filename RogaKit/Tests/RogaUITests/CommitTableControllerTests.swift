@@ -406,6 +406,7 @@ struct CommitTableWorkingTreeSelectionTests {
             loadText: { _ in [] },
             selectRows: { _ in }
         ))
+        controller.source.rowsBeforeCommits = { 1 }
         controller.reloadData()
         return controller
     }
