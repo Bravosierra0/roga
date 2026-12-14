@@ -18,14 +18,17 @@ nonisolated enum ChangesSplit {
 }
 
 /// Puts the commit box under the files at the height `ChangesSplit` gives it,
-/// and the files over it in the rest.
+/// and the files over it in the rest, or all of it when there's no box.
 struct BoxUnderLists: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count == 2 else { return }
+        guard subviews.count == 2 else {
+            subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+            return
+        }
         let needs = subviews[1].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
         let box = ChangesSplit.box(in: bounds.height, needs: needs)
         subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height - box))

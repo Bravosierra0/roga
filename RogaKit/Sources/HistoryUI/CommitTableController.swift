@@ -72,6 +72,25 @@ public final class CommitTableController: NSObject, NSTableViewDataSource, NSTab
     public let scrollView = NSScrollView()
     public var source: Source
 
+    /// How much of the list's foot something floating over it covers, which the
+    /// last rows scroll clear of.
+    public var footRoom: CGFloat = 0 {
+        didSet {
+            guard footRoom != oldValue else { return }
+            scrollView.contentInsets.bottom = Self.inset + footRoom
+            // With less room at the foot, a list scrolled to its end would
+            // stay past it until it's scrolled again.
+            let clipView = scrollView.contentView
+            let origin = clipView.constrainBoundsRect(clipView.bounds).origin
+            guard footRoom < oldValue, origin != clipView.bounds.origin else { return }
+            clipView.scroll(to: origin)
+            scrollView.reflectScrolledClipView(clipView)
+        }
+    }
+
+    /// The room over the first row and under the last.
+    private static let inset: CGFloat = 4
+
     private let tableView = CommitTableView()
     private var textTask: Task<Void, Never>?
     private var requestedRows: Range<Int>?
@@ -125,7 +144,7 @@ public final class CommitTableController: NSObject, NSTableViewDataSource, NSTab
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.automaticallyAdjustsContentInsets = false
-        scrollView.contentInsets = NSEdgeInsets(top: 4, left: 0, bottom: 4, right: 0)
+        scrollView.contentInsets = NSEdgeInsets(top: Self.inset, left: 0, bottom: Self.inset, right: 0)
 
         let clipView = scrollView.contentView
         clipView.postsBoundsChangedNotifications = true

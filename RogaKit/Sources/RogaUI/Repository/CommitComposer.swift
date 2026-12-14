@@ -402,6 +402,10 @@ final class CommitComposer {
         focusRequests += 1
     }
 
+    /// Whether the box takes the keyboard as it shows, for a click that brings
+    /// the box back, since only a box that's there hears `askForFocus`.
+    @ObservationIgnored var takesFocusAsItShows = false
+
     /// Fills the box with the message of the commit `HEAD` is on, or puts back what
     /// was there before.
     func setAmending(_ isOn: Bool) {

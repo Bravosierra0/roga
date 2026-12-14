@@ -122,6 +122,11 @@ public struct WorkspaceView: View {
     /// Where the middle's part of the title row starts, from the window's
     /// leading edge, which moves as the sidebar shows or hides.
     @State private var titleRowMinX: CGFloat = 0
+    /// Whether the middle of the window has room for the files and the diff
+    /// beside history (decision 175).
+    @State private var fitsPanelsBeside = false
+    /// The same for blame, which needs more room.
+    @State private var fitsBlameBeside = false
     @State private var showsSettings = false
     /// The sidebar row whose popover for a new worktree is open (decision 82).
     @State private var newWorktreeRow: WorktreeSelection?
@@ -478,6 +483,8 @@ public struct WorkspaceView: View {
                 titleRow
                 detail
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .onGeometryChange(for: Bool.self) { PanelArrangement.fitsBeside(width: $0.size.width) } action: { fitsPanelsBeside = $0 }
+                    .onGeometryChange(for: Bool.self) { PanelArrangement.fitsBeside(width: $0.size.width, review: PanelArrangement.minimumBlameWidth) } action: { fitsBlameBeside = $0 }
             }
         } side: { _ in
             refsPanel
@@ -516,6 +523,18 @@ public struct WorkspaceView: View {
     /// panel would take.
     private var coversRefsPanel: Bool {
         lowerPanelSize == .maximized && shownModel?.phase.isReady == true
+    }
+
+    /// Where the files and the diff go: beside history when the middle of the
+    /// window has room. While they're maximized they cover it instead, as they
+    /// do in a narrow window, with the branch's row and the message box where
+    /// they are there, since the composer goes with history (decision 175).
+    /// Blame goes under history too, until there's room for its gutter and the
+    /// code beside it.
+    private func panelArrangement(of model: RepositoryModel) -> PanelArrangement {
+        if case .failed = model.phase { return .under }
+        let fits = model.showsBlame ? fitsBlameBeside : fitsPanelsBeside
+        return fits && lowerPanelSize != .maximized ? .beside : .under
     }
 
     /// Whether the refs panel is wanted. It isn't while the panels under history
@@ -657,25 +676,45 @@ public struct WorkspaceView: View {
             if let worktree = repository.worktrees.first(where: { $0.path == selected.worktree }) {
                 let model = self.model(for: selected, session: session)
                 let showWorktree = self.showWorktree(of: selected, session: session)
+                let arrangement = panelArrangement(of: model)
+                let switchBranch: (() -> Void)? = refsPanelVisibility.fits ? {
+                    refsPanelVisibility.isWanted.wrappedValue = true
+                    model.refs.showFilter()
+                } : nil
+                let unlock = { tabRepairs.unlock(worktree, in: repository, list: list) }
                 // The branch's row stays above history while the panels under
-                // it are maximized, as the title row did before it.
+                // it are maximized, as the title row did before it. With them
+                // beside history, the composer has what the row does.
                 VStack(spacing: 0) {
-                    BranchBar(
-                        model: model,
-                        worktree: worktree,
-                        monitor: agentMonitor,
-                        list: list,
-                        repositoryName: repository.name,
-                        folderName: repository.folderName,
-                        switchBranch: refsPanelVisibility.fits ? {
-                            refsPanelVisibility.isWanted.wrappedValue = true
-                            model.refs.showFilter()
-                        } : nil,
-                        unlock: { tabRepairs.unlock(worktree, in: repository, list: list) },
-                        showWorktree: showWorktree
-                    )
-                    RepositoryView(model: model, showWorktree: showWorktree, lowerPanelSize: $lowerPanelSize)
+                    if arrangement == .under {
+                        BranchBar(
+                            model: model,
+                            worktree: worktree,
+                            monitor: agentMonitor,
+                            list: list,
+                            repositoryName: repository.name,
+                            folderName: repository.folderName,
+                            switchBranch: switchBranch,
+                            unlock: unlock,
+                            showWorktree: showWorktree
+                        )
+                    }
+                    RepositoryView(model: model, arrangement: arrangement, showWorktree: showWorktree, lowerPanelSize: fitsPanelsBeside ? $lowerPanelSize.withoutMinimized : $lowerPanelSize) {
+                        GraphComposer(
+                            model: model,
+                            worktree: worktree,
+                            monitor: agentMonitor,
+                            list: list,
+                            repositoryName: repository.name,
+                            folderName: repository.folderName,
+                            switchBranch: switchBranch,
+                            unlock: unlock,
+                            showWorktree: showWorktree
+                        )
+                    }
                 }
+                .environment(\.canMinimizePanels, !fitsPanelsBeside)
+                .focusedSceneValue(\.canMinimizePanels, !fitsPanelsBeside)
                 // For who the worktree's commits go out as, in the message box
                 // (decision 105).
                 .environment(repository)
@@ -721,6 +760,12 @@ public struct WorkspaceView: View {
                 // fit leaves the shown tab's shadow under it.
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .clipped()
+            // History's order is at the end of the branch's row, when there is
+            // one.
+            if let model = shownModel, model.phase.isReady, panelArrangement(of: model) == .beside {
+                HistoryCommands(model: model)
+                    .padding(.leading, 8)
+            }
             if let repository = shown?.0 {
                 IdentityButton(repository: repository, list: list)
                     .padding(.leading, 8)

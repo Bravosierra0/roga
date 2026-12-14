@@ -29,8 +29,26 @@ struct BranchControl: View {
     /// What the row says in a jj workspace, in place of a branch, or nil
     /// elsewhere (decision 141).
     var jj: JJBranchLine?
+    /// What shows of how far the branch is from its upstream, after its name.
+    var upstreamShown = UpstreamShown.cutShort
+    /// Whether the popover has New Branch…, where no button beside Fetch does.
+    var offersNewBranch = false
     @State private var isHovering = false
     @State private var showsDetail = false
+    @Environment(\.branchCardPlacement) private var cardPlacement
+
+    /// How the words about the upstream give way when there's little room. The
+    /// tooltip and the popover have them either way.
+    enum UpstreamShown {
+        /// They lose their end, as in the branch's row.
+        case cutShort
+        /// They show whole or not at all, as in the composer's strip, which
+        /// often has room for only the first few (decision 175).
+        case wholeOrNot
+        /// They don't show, as in the strip while it has an agent to speak
+        /// of, or a button that says how many commits there are.
+        case hidden
+    }
 
     /// How wide it gets, so that a long name leaves the agent room. The
     /// upstream after the name is cut at its end, so a long upstream loses its
@@ -46,25 +64,17 @@ struct BranchControl: View {
             Button {
                 showsDetail.toggle()
             } label: {
-                HStack(spacing: 0) {
-                    // As big as the branch's icon in the refs panel, and in
-                    // its upstream's remote's color, as there (decision 134).
-                    // In a jj workspace it's the working copy, `@` in jj log.
-                    (jj == nil ? Icon.branch : Icon.workingCopy).image
-                        .font(.system(size: RefIcon.size))
-                        .foregroundStyle(slot == nil ? .secondary : Palette.remote(slot).mark)
-                        .padding(.trailing, 5)
-                    name
-                        .layoutPriority(1)
-                    if let words = jj?.words {
-                        Text(words)
-                            .foregroundStyle(.secondary)
-                            .truncationMode(.tail)
-                            .padding(.leading, Self.nameGap)
-                    } else if jj == nil, worktree.branch != nil {
-                        upstream(line: line, pieces: pieces)
-                            .foregroundStyle(.secondary)
-                            .padding(.leading, Self.nameGap)
+                Group {
+                    switch upstreamShown {
+                    case .cutShort:
+                        label(line: line, pieces: pieces, slot: slot, showsUpstream: true)
+                    case .wholeOrNot:
+                        ViewThatFits(in: .horizontal) {
+                            label(line: line, pieces: pieces, slot: slot, showsUpstream: true)
+                            label(line: line, pieces: pieces, slot: slot, showsUpstream: false)
+                        }
+                    case .hidden:
+                        label(line: line, pieces: pieces, slot: slot, showsUpstream: false)
                     }
                 }
                 .font(.system(size: BranchBar.fontSize))
@@ -86,8 +96,8 @@ struct BranchControl: View {
             .accessibilityHint(jj == nil ? "Shows the worktree's folder and how far the branch is from main" : "Shows the workspace's folder")
             // Roga's own card rather than the system's popover, which zooms
             // in and out from its arrow (decision 139).
-            .cardPopover(isPresented: $showsDetail) {
-                CheckoutPopover(branch: branch, worktree: worktree, repositoryName: repositoryName, jj: jj, switchBranch: switchBranch, unlock: unlock) {
+            .cardPopover(isPresented: $showsDetail, placement: cardPlacement) {
+                CheckoutPopover(branch: branch, worktree: worktree, repositoryName: repositoryName, jj: jj, offersNewBranch: offersNewBranch, switchBranch: switchBranch, unlock: unlock) {
                     showsDetail = false
                 }
             }
@@ -97,7 +107,7 @@ struct BranchControl: View {
             // for it otherwise.
             .background {
                 Color.clear
-                    .popover(isPresented: renameBinding(atRow: false), arrowEdge: .bottom) {
+                    .popover(isPresented: renameBinding(atRow: false), arrowEdge: cardPlacement.arrowEdge) {
                         if let start = branch.renameStart {
                             RenameBranchPopover(branch: branch, start: start, close: branch.closeRename)
                         }
@@ -109,6 +119,31 @@ struct BranchControl: View {
                         RenameBranchPopover(branch: branch, start: start, close: branch.closeRename)
                     }
                 }
+            }
+        }
+    }
+
+    /// The icon, the name, and what's said about the branch after it.
+    private func label(line: String, pieces: [BranchModel.LinePiece]?, slot: Int?, showsUpstream: Bool) -> some View {
+        HStack(spacing: 0) {
+            // As big as the branch's icon in the refs panel, and in its
+            // upstream's remote's color, as there (decision 134). In a jj
+            // workspace it's the working copy, `@` in jj log.
+            (jj == nil ? Icon.branch : Icon.workingCopy).image
+                .font(.system(size: RefIcon.size))
+                .foregroundStyle(slot == nil ? .secondary : Palette.remote(slot).mark)
+                .padding(.trailing, 5)
+            name
+                .layoutPriority(1)
+            if let words = jj?.words, showsUpstream {
+                Text(words)
+                    .foregroundStyle(.secondary)
+                    .truncationMode(.tail)
+                    .padding(.leading, Self.nameGap)
+            } else if jj == nil, worktree.branch != nil, showsUpstream || worktree.isLocked {
+                upstream(line: showsUpstream ? line : "", pieces: showsUpstream ? pieces : nil)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, Self.nameGap)
             }
         }
     }
@@ -237,6 +272,9 @@ struct CheckoutPopover: View {
     let repositoryName: String
     /// The working copy's change, in a jj workspace.
     var jj: JJBranchLine?
+    /// Whether New Branch… is at its foot, for the composer, which has no
+    /// button for it (decision 175).
+    var offersNewBranch = false
     let switchBranch: (() -> Void)?
     let unlock: () -> Void
     let close: () -> Void
@@ -336,6 +374,12 @@ struct CheckoutPopover: View {
             if worktree.branch != nil, branch.status != nil {
                 Button("Rename Branch…") {
                     after(close) { branch.startRename() }
+                }
+                .disabled(branch.isBusy)
+            }
+            if worktree.branch != nil, offersNewBranch {
+                Button("New Branch…") {
+                    after(close) { branch.startNewBranch() }
                 }
                 .disabled(branch.isBusy)
             }
@@ -479,6 +523,10 @@ struct BranchButtons: View {
     let showWorktree: (String, ObjectID?) -> Void
     /// Opens jj's operation log, in a jj workspace.
     let showOperationLog: () -> Void
+    /// Whether New Branch has a button. In the composer it's in the branch's
+    /// popover instead, and what the button shows hangs from the branch
+    /// (decision 175).
+    var showsNewBranch = true
 
     var body: some View {
         HStack(spacing: 2) {
@@ -489,7 +537,7 @@ struct BranchButtons: View {
             // (decision 141).
             if branch.isJJWorkspace {
                 OperationLogButton(action: showOperationLog)
-            } else {
+            } else if showsNewBranch {
                 NewBranchButton(branch: branch, worktree: worktree, showWorktree: showWorktree)
             }
         }
@@ -505,10 +553,11 @@ struct BranchButtons: View {
 /// can't be found (decision 158).
 private struct BookmarkHereCard: View {
     let branch: BranchModel
+    @Environment(\.branchCardPlacement) private var cardPlacement
 
     var body: some View {
         Color.clear
-            .cardPopover(isPresented: isShown(atRow: false), takesKeys: true) { popover }
+            .cardPopover(isPresented: isShown(atRow: false), placement: cardPlacement, takesKeys: true) { popover }
             .background {
                 AnchoredCard(isPresented: isShown(atRow: true), place: branch.newRefPlace, takesKeys: true) { popover }
             }
@@ -584,19 +633,15 @@ struct OperationLogButton: View {
 /// from a row's menu, such as Create in history or New branch from stash… in the
 /// refs panel, the same popover hangs from that row instead (decision 83), and a
 /// new worktree starts from its tab or its row in the sidebar (decisions 82 and
-/// 95). The button shows all of these, so that they follow the branch's model.
+/// 95). `NewRefPopovers` shows all of these, so that they follow the branch's
+/// model.
 private struct NewBranchButton: View {
-    @Bindable var branch: BranchModel
+    let branch: BranchModel
     let worktree: Worktree
     let showWorktree: (String, ObjectID?) -> Void
 
     var body: some View {
-        let isAtRow = branch.newRefPlace != nil
-        let isOpenHere = Binding {
-            branch.isCreatingBranch && !isAtRow
-        } set: { isShown in
-            if !isShown { branch.isCreatingBranch = false }
-        }
+        let isOpenHere = NewRefPopovers.newBranchShowsHere(branch)
         Button {
             branch.startNewBranch()
         } label: {
@@ -606,8 +651,42 @@ private struct NewBranchButton: View {
         .opensOnPress(isOpenHere, open: branch.startNewBranch)
         .help(help)
         .accessibilityLabel("New Branch")
+        .modifier(NewRefPopovers(branch: branch, worktree: worktree, showWorktree: showWorktree))
+    }
+
+    /// Where the new branch starts, as in `New Branch from main`.
+    private var help: String {
+        NewWorktreePopover.start(of: worktree).map { "New Branch from \($0)" } ?? "New Branch"
+    }
+}
+
+/// The popovers for a new branch and a new tag, which hang from the view this
+/// is on, or from the row in history or the refs panel whose menu asked
+/// (decision 83). They're on New Branch's button, or on the branch in the
+/// composer, which has no such button (decision 175).
+struct NewRefPopovers: ViewModifier {
+    let branch: BranchModel
+    let worktree: Worktree
+    let showWorktree: (String, ObjectID?) -> Void
+    /// Whether the view opens and closes the new branch's card itself, as a
+    /// button does.
+    var opensOnPress = true
+    @Environment(\.branchCardPlacement) private var cardPlacement
+
+    /// Whether the new branch's popover shows at the view rather than a row.
+    static func newBranchShowsHere(_ branch: BranchModel) -> Binding<Bool> {
+        Binding {
+            branch.isCreatingBranch && branch.newRefPlace == nil
+        } set: { isShown in
+            if !isShown { branch.isCreatingBranch = false }
+        }
+    }
+
+    func body(content: Content) -> some View {
+        let isAtRow = branch.newRefPlace != nil
+        content
         // A card, as the branch's and the agent's popovers are (decision 139).
-        .cardPopover(isPresented: isOpenHere, takesKeys: true) {
+        .cardPopover(isPresented: Self.newBranchShowsHere(branch), placement: cardPlacement, takesKeys: true, opensOnPress: opensOnPress) {
             NewBranchPopover(branch: branch, start: start, showWorktree: showWorktree, close: closeNewBranch)
         }
         // On views of their own, because a view is only sure of showing one popover.
@@ -616,7 +695,7 @@ private struct NewBranchButton: View {
                 branch.newTagStart != nil && !isAtRow
             } set: { isShown in
                 if !isShown { branch.newTagStart = nil }
-            }, arrowEdge: .bottom) {
+            }, arrowEdge: cardPlacement.arrowEdge) {
                 if let start = branch.newTagStart {
                     NewTagPopover(branch: branch, start: start, close: closeNewTag)
                 }
@@ -653,11 +732,6 @@ private struct NewBranchButton: View {
     /// What a new branch starts from, as in `main`.
     private var start: String? {
         NewWorktreePopover.start(of: worktree)
-    }
-
-    /// Where the new branch starts, as in `New Branch from main`.
-    private var help: String {
-        start.map { "New Branch from \($0)" } ?? "New Branch"
     }
 
     /// Cancel in the popover for a new branch, wherever it hangs.
@@ -1010,6 +1084,10 @@ private enum ActivityMotion {
 struct BranchWords: View {
     let branch: BranchModel
     let shown: BranchActivityShown
+    /// Whether a short line comes before the first of them, as after the
+    /// branch in its row. On the composer's lip they're on their own
+    /// (decision 175).
+    var startsWithLine = true
 
     /// The room after the line before Roga's words, so that they start where
     /// the agent's name does, inside the gray its line has under the pointer.
@@ -1017,6 +1095,7 @@ struct BranchWords: View {
 
     var body: some View {
         let says = shown.house != nil || shown.showsWords
+        let linesWords = startsWithLine || isStuck && shown.house == nil
         HStack(spacing: 0) {
             // A worktree that's stuck comes before anything else it could do,
             // and the house that aborts or goes on with it works in its place.
@@ -1025,7 +1104,7 @@ struct BranchWords: View {
                 // start until it's updated (decision 163).
                 if branch.jjIsStale(), shown.house == nil {
                     HStack(spacing: 0) {
-                        BranchBarDivider()
+                        if startsWithLine { BranchBarDivider() }
                         JJStaleControl(branch: branch)
                     }
                     .transition(roomOpening(keepsTrailingEnd: false))
@@ -1034,14 +1113,14 @@ struct BranchWords: View {
                 // (decision 145).
                 } else if let conflict = branch.jjConflict(), shown.house == nil {
                     HStack(spacing: 0) {
-                        BranchBarDivider()
+                        if startsWithLine { BranchBarDivider() }
                         JJConflictControl(branch: branch, line: conflict)
                     }
                     .transition(roomOpening(keepsTrailingEnd: false))
                 }
             } else if let unfinished = branch.unfinished, shown.house == nil {
                 HStack(spacing: 0) {
-                    BranchBarDivider()
+                    if startsWithLine { BranchBarDivider() }
                     UnfinishedWorkControl(branch: branch, unfinished: unfinished)
                 }
                 .transition(roomOpening(keepsTrailingEnd: false))
@@ -1049,8 +1128,8 @@ struct BranchWords: View {
             // The line before them, and room after it, while there's anything
             // to say. It opens and closes with the words.
             BranchBarDivider()
-                .frame(width: says ? BranchBarDivider.width + Self.roomAfterLine : 0, alignment: .leading)
-                .opacity(says ? 1 : 0)
+                .frame(width: says && linesWords ? BranchBarDivider.width + Self.roomAfterLine : 0, alignment: .leading)
+                .opacity(says && linesWords ? 1 : 0)
                 .clipped()
             // It takes no room without a house, and its room opens and closes
             // along with the zoom, so that the words never run into the house.
@@ -1083,6 +1162,14 @@ struct BranchWords: View {
         .font(.system(size: 13))
         .lineLimit(1)
     }
+
+    /// Whether the worktree is stuck partway through something, or its jj
+    /// workspace is stale or has a conflict, which comes before the words.
+    private var isStuck: Bool { Self.isStuck(branch) }
+
+    static func isStuck(_ branch: BranchModel) -> Bool {
+        branch.isJJWorkspace ? branch.jjIsStale() || branch.jjConflict() != nil : branch.unfinished != nil
+    }
 }
 
 /// `↓3` and `↑1`, before Fetch, or the house of a push or a pull with its
@@ -1093,6 +1180,11 @@ struct BranchCounts: View {
     let branch: BranchModel
     let shown: BranchActivityShown
     let switchBranch: (() -> Void)?
+    /// Whether pulling or pushing is what comes next, as it is in the composer
+    /// once there's nothing to commit. The count that runs is then a filled
+    /// button that says so in words, as Commit is (decision 175).
+    var isNext = false
+    @Environment(\.branchCardPlacement) private var cardPlacement
 
     var body: some View {
         HStack(spacing: 0) {
@@ -1139,7 +1231,7 @@ struct BranchCounts: View {
 
     private func pullCount(_ status: BranchStatus) -> some View {
         Button(action: branch.pull) {
-            BranchCount(icon: .pull, text: status.behind.formatted(), isOrange: true)
+            BranchCount(icon: .pull, text: isNext ? "Pull \(status.behind.formatted())" : status.behind.formatted(), isOrange: true, isFilled: isNext)
         }
         .buttonStyle(.plain)
         .fixedSize()
@@ -1165,7 +1257,9 @@ struct BranchCounts: View {
     }
 
     @ViewBuilder private func pushCount(_ status: BranchStatus) -> some View {
-        let label = BranchCount(icon: .push, text: status.ahead.formatted(), isOrange: status.push != nil)
+        // While there's something to pull too, that's what comes first.
+        let isNext = isNext && status.push != nil && status.behind == 0
+        let label = BranchCount(icon: .push, text: isNext ? "Push \(status.ahead.formatted())" : status.ahead.formatted(), isOrange: status.push != nil, isFilled: isNext)
         Group {
             if status.push != nil {
                 Button(action: branch.push) { label }
@@ -1233,7 +1327,7 @@ struct BranchCounts: View {
             branch.newBookmark != nil
         } set: { isShown in
             if !isShown { branch.newBookmark = nil }
-        }, takesKeys: true) {
+        }, placement: cardPlacement, takesKeys: true) {
             if let offer = branch.newBookmark {
                 NewBookmarkPopover(
                     change: offer.change,
@@ -1509,32 +1603,42 @@ private struct SlidingPart: Layout {
     }
 }
 
-/// An icon and a number. Orange means a click runs right now.
+/// An icon and a number. Orange means a click runs right now, and filled with
+/// it, that it's what comes next.
 private struct BranchCount: View {
     let icon: Icon
     let text: String
     let isOrange: Bool
+    var isFilled = false
     @State private var isHovering = false
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         HStack(spacing: 3) {
             icon.image
-                .font(.system(size: 15))
+                .font(.system(size: isFilled ? 13 : 15))
             Text(text)
+                .font(.system(size: isFilled ? 12 : 13))
                 .monospacedDigit()
-                .fontWeight(isOrange ? .semibold : .regular)
+                .fontWeight(isFilled ? .medium : isOrange ? .semibold : .regular)
                 .contentTransition(.numericText())
                 .animation(.snappy, value: text)
         }
         .accessibilityElement(children: .ignore)
-        .foregroundStyle(isOrange ? AnyShapeStyle(Palette.action) : AnyShapeStyle(.secondary))
-        .padding(.horizontal, 6)
-        .frame(minWidth: BranchBar.buttonSize, minHeight: BranchBar.buttonSize)
+        .foregroundStyle(isFilled ? AnyShapeStyle(.white) : isOrange ? AnyShapeStyle(Palette.action) : AnyShapeStyle(.secondary))
+        .padding(.horizontal, isFilled ? 8 : 6)
+        // As tall as Commit, in the room the counts have.
+        .frame(minHeight: isFilled ? 26 : BranchBar.buttonSize)
         .background {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isHovering && isEnabled ? Palette.buttonHover : .clear)
+            if isFilled {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Palette.actionFill)
+            } else {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isHovering && isEnabled ? Palette.buttonHover : .clear)
+            }
         }
+        .frame(minWidth: BranchBar.buttonSize, minHeight: BranchBar.buttonSize)
         .contentShape(Rectangle())
         .onHover { isHovering = $0 }
     }

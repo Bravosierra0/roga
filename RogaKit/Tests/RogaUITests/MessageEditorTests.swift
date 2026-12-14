@@ -72,6 +72,25 @@ struct MessageEditorTests {
         }
     }
 
+    @Test func itTakesTheKeyboardOnceItsInAWindowWhenItsAskedBefore() throws {
+        let editor = Editor.editor(Message(), isEditable: true)
+        let coordinator = editor.makeCoordinator()
+        let scrollView = editor.makeScrollView(coordinator: coordinator)
+        let textView = try #require(coordinator.textView)
+        textView.takeKeyboard()
+
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = scrollView
+        #expect(window.firstResponder === textView)
+
+        // It asked once, so a move to another window doesn't take it again.
+        let other = NSWindow(contentRect: window.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        other.isReleasedWhenClosed = false
+        other.contentView = scrollView
+        #expect(other.firstResponder !== textView)
+    }
+
     /// Writing Tools is off, so that macOS 27 doesn't put its Write with Siri
     /// bubble at the cursor.
     @Test func leavesOutWritingTools() throws {

@@ -57,6 +57,25 @@ enum CardPlacement {
     case leading
 }
 
+extension CardPlacement {
+    /// The edge a system popover hangs from where a card would go here.
+    var arrowEdge: Edge {
+        switch self {
+        case .below: .bottom
+        case .above: .top
+        case .trailing: .trailing
+        case .leading: .leading
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Where the cards of the branch and what's beside it hang: under them in
+    /// the branch's row, at the top of the window, and over them in the
+    /// composer, at its foot (decision 175).
+    @Entry var branchCardPlacement = CardPlacement.below
+}
+
 /// Closes the card a view is on, as `dismiss` closes a popover, which it can't
 /// do for a card. Off a card it does nothing.
 struct DismissCardAction {

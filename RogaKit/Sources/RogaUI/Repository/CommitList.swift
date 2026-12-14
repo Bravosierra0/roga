@@ -15,6 +15,8 @@ struct CommitList: NSViewRepresentable {
     /// new history puts the commit in another row, or when the commit panel
     /// goes to a parent, or when a branch is reviewed.
     let selectedRows: IndexSet
+    /// How much of the list's foot the composer covers (decision 175).
+    var footRoom: CGFloat = 0
     /// Shows one of the repository's worktrees in the window, by its folder,
     /// with a commit selected in it.
     let showWorktree: (String, ObjectID?) -> Void
@@ -29,6 +31,7 @@ struct CommitList: NSViewRepresentable {
 
     func updateNSView(_ view: NSScrollView, context: Context) {
         context.coordinator.showWorktree = showWorktree
+        context.coordinator.controller.footRoom = footRoom
         context.coordinator.show(version, selecting: selectedRows)
     }
 

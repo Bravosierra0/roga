@@ -31,6 +31,9 @@ struct DiffPanel: View {
     /// Whether the panel is wide enough for the buttons that go through the
     /// matches, beside the search box and the buttons for the panels' size.
     @State private var hasRoomForMatchButtons = true
+    /// Whether the header is too narrow for buttons in words beside the file's
+    /// path (decision 175).
+    @State private var isNarrow = false
     /// Whether diffs show only their hunks or the whole file (decision 74).
     @AppStorage(DiffSettings.layout) private var layout = DiffLayout.hunks
 
@@ -45,6 +48,11 @@ struct DiffPanel: View {
     /// matches. In a narrower one, they give way so that the box keeps room
     /// for what's typed, since Return, Shift-Return and Command-G do the same.
     nonisolated private static let widthForMatchButtons = 240.0
+    /// How wide the panel has to be for the file's buttons to say in words what
+    /// they do. In a narrower one, as beside history, staging and discarding
+    /// are the icons a file's row has, and what can't be pressed goes, so that
+    /// the path keeps some room.
+    nonisolated private static let widthForWords = 560.0
 
     var body: some View {
         @Bindable var selection = selection
@@ -117,15 +125,31 @@ struct DiffPanel: View {
                 let isNext = group == .conflicted && selection.shown?.conflicts?.left == 0 && selection.shown?.file.path == file.path
                 // Discarding comes before staging, as it does on a file's row.
                 if let way = group.discarding(file) {
-                    Button(way.fileTitle, action: changes.discardSelectedFile)
-                        .buttonStyle(.diffHeader(isDestructive: true))
-                        .help("\(way.fileTitle) (\(RepositoryCommands.discardFileShortcut.symbols))")
+                    Group {
+                        if isNarrow {
+                            Button(way.fileTitle, icon: way.icon, action: changes.discardSelectedFile)
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.icon)
+                        } else {
+                            Button(way.fileTitle, action: changes.discardSelectedFile)
+                                .buttonStyle(.diffHeader(isDestructive: true))
+                        }
+                    }
+                    .help("\(way.fileTitle) (\(RepositoryCommands.discardFileShortcut.symbols))")
                 }
-                Button(group.stageTitle) { changes.toggle(file, in: group) }
-                    .buttonStyle(.diffHeader(isNext: isNext))
-                    .help("\(group.stageTitle) (\(RepositoryCommands.stageShortcut.symbols))")
+                Group {
+                    if isNarrow, let icon = group.stageIcon {
+                        Button(group.stageTitle, icon: icon) { changes.toggle(file, in: group) }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.icon)
+                    } else {
+                        Button(group.stageTitle) { changes.toggle(file, in: group) }
+                            .buttonStyle(.diffHeader(isNext: isNext))
+                    }
+                }
+                .help("\(group.stageTitle) (\(RepositoryCommands.stageShortcut.symbols))")
             }
-            if let blame, !selection.isFindShown || hasRoomForTitle {
+            if let blame, hasRoomForSwitch {
                 DiffBlameSwitch(showing: .diff, canBlame: canBlame) { _ in blame() }
                     .padding(.trailing, 4)
             }
@@ -143,13 +167,15 @@ struct DiffPanel: View {
             }
             // It looks pressed while the whole file shows, as the button for a
             // tree of files does while they're in one.
-            Button(layout.switchTitle, icon: .inlineDiff) {
-                layout = layout == .inline ? .hunks : .inline
+            if !isNarrow || selection.canChangeLayout {
+                Button(layout.switchTitle, icon: .inlineDiff) {
+                    layout = layout == .inline ? .hunks : .inline
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.icon(isOn: layout == .inline))
+                .disabled(!selection.canChangeLayout)
+                .help(layout.switchTitle)
             }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.icon(isOn: layout == .inline))
-            .disabled(!selection.canChangeLayout)
-            .help(layout.switchTitle)
             Button(selection.isFindShown ? "Close Find" : "Find in Diff", icon: .search, action: selection.toggleFind)
                 .labelStyle(.iconOnly)
                 .buttonStyle(.icon(isOn: selection.isFindShown))
@@ -208,6 +234,11 @@ struct DiffPanel: View {
         } action: { hasRoom in
             hasRoomForMatchButtons = hasRoom
         }
+        .onGeometryChange(for: Bool.self) { geometry in
+            geometry.size.width < Self.widthForWords
+        } action: { isNarrow in
+            self.isNarrow = isNarrow
+        }
         // A diff built before another code font was chosen is built again in
         // that one: as it's chosen, and when a panel comes back to a diff from
         // before (decision 73).
@@ -220,6 +251,14 @@ struct DiffPanel: View {
         .onChange(of: layout, initial: true) {
             selection.followLayout()
         }
+    }
+
+    /// Whether the Diff and Blame switch shows. The search box takes its place
+    /// in a panel without room for both, and in a narrow one it goes while
+    /// there's nothing to blame, and while a conflict's buttons need the room.
+    private var hasRoomForSwitch: Bool {
+        if selection.isFindShown, !hasRoomForTitle { return false }
+        return !isNarrow || selection.file == nil || (canBlame && selection.group != .conflicted)
     }
 
     /// Whether the selected file has a history to blame: a commit's file or an

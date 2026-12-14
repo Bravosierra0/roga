@@ -147,7 +147,17 @@ struct Panel<Leading: View, Trailing: View, Content: View>: View {
 /// to resize them. The lower one keeps its height as the window changes size,
 /// unless that would make the upper one too short. It can also cover the upper
 /// one, or fold down to its header.
+///
+/// In a wide window the two are side by side instead, with the line between
+/// them dragging the upper one's width (decision 175). Both are the same views
+/// either way, so they keep what they show as the window changes size.
 struct PanelSplit<Upper: View, Lower: View>: View {
+    var arrangement = PanelArrangement.under
+    /// The upper panel's width beside the lower one, or 0 until someone has
+    /// dragged it.
+    @Binding var upperWidth: Double
+    /// The narrowest the lower panel gets beside the upper one.
+    var minimumLowerWidth = PanelArrangement.minimumReviewWidth
     /// The lower panel's height, or 0 until someone has dragged it, which leaves
     /// the upper panel `upperHeightUntilDragged`.
     @Binding var lowerHeight: Double
@@ -157,27 +167,38 @@ struct PanelSplit<Upper: View, Lower: View>: View {
     @ViewBuilder var lower: Lower
     /// The lower panel's height when the current drag started.
     @State private var heightAtStart: Double?
+    /// The upper panel's width when the current drag started.
+    @State private var widthAtStart: Double?
 
     var body: some View {
         GeometryReader { geometry in
+            let isBeside = arrangement == .beside
+            let width = PanelArrangement.historyWidth(upperWidth, in: geometry.size.width, review: minimumLowerWidth)
             let layout = PanelSplitLayout(
                 height: geometry.size.height,
                 lowerHeight: lowerHeight,
                 upperHeightUntilDragged: upperHeightUntilDragged,
                 size: lowerSize
             )
-            let isCovered = lowerSize == .maximized
+            let isCovered = lowerSize == .maximized && !isBeside
             // Both panels stay in place while one covers the other, with no
             // height, so that what they show, such as where history is
             // scrolled to and the diff's place, is still there when they come
             // back.
-            VStack(spacing: 0) {
+            let stack = isBeside ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            stack {
                 upper
-                    .frame(height: layout.upper)
+                    .frame(width: isBeside ? width : nil, height: isBeside ? nil : layout.upper)
                     .opacity(isCovered ? 0 : 1)
                     .allowsHitTesting(!isCovered)
                     .accessibilityHidden(isCovered)
-                PanelDivider(axis: .vertical) { moved in
+                PanelDivider(axis: isBeside ? .horizontal : .vertical) { moved in
+                    if isBeside {
+                        let start = widthAtStart ?? width
+                        widthAtStart = start
+                        upperWidth = PanelArrangement.historyWidth(max(start + moved, 1), in: geometry.size.width, review: minimumLowerWidth)
+                        return
+                    }
                     let start = heightAtStart ?? layout.lower
                     heightAtStart = start
                     let dragged = PanelSplitLayout.dragged(to: start - moved, in: geometry.size.height)
@@ -185,6 +206,7 @@ struct PanelSplit<Upper: View, Lower: View>: View {
                     if let height = dragged.height { lowerHeight = height }
                 } ended: {
                     heightAtStart = nil
+                    widthAtStart = nil
                 }
                 .frame(height: isCovered ? 0 : nil)
                 .opacity(isCovered ? 0 : 1)
@@ -192,7 +214,8 @@ struct PanelSplit<Upper: View, Lower: View>: View {
                 // A minimized panel keeps its header at the top, and what
                 // doesn't fit under it is cut off rather than pushing it up.
                 lower
-                    .frame(height: layout.lower, alignment: .top)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: isBeside ? nil : layout.lower, alignment: .top)
                     .clipped()
             }
         }
@@ -202,12 +225,21 @@ struct PanelSplit<Upper: View, Lower: View>: View {
 /// Two panels, side by side, with a thin line between them that drags to resize
 /// them. The leading one keeps its width as the window changes size, unless
 /// that would make the trailing one too narrow.
+///
+/// Beside history, the leading one goes over the trailing one instead, and
+/// the line between them drags its height (decision 175).
 struct PanelColumns<Leading: View, Trailing: View>: View {
+    var arrangement = PanelArrangement.under
     @Binding var leadingWidth: Double
+    /// The leading panel's height over the trailing one, or 0 until someone
+    /// has dragged it.
+    @Binding var leadingHeight: Double
     @ViewBuilder var leading: Leading
     @ViewBuilder var trailing: Trailing
     /// The leading panel's width when the current drag started.
     @State private var widthAtStart: Double?
+    /// The leading panel's height when the current drag started.
+    @State private var heightAtStart: Double?
 
     private static var minimumWidth: Double { 180 }
 
@@ -215,18 +247,31 @@ struct PanelColumns<Leading: View, Trailing: View>: View {
         GeometryReader { geometry in
             let widest = max(Self.minimumWidth, geometry.size.width - Self.minimumWidth - 1)
             let width = min(max(leadingWidth, Self.minimumWidth), widest)
-            HStack(spacing: 0) {
+            let isOver = arrangement == .beside
+            let height = PanelArrangement.filesHeight(leadingHeight, in: geometry.size.height)
+            let stack = isOver ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+            stack {
+                // What's wider than the column runs off its trailing edge, so
+                // that it doesn't move the other panel sideways.
                 leading
-                    .frame(width: width)
-                PanelDivider(axis: .horizontal) { moved in
+                    .frame(minWidth: isOver ? 0 : nil, maxWidth: isOver ? .infinity : nil, alignment: .leading)
+                    .frame(width: isOver ? nil : width, height: isOver ? height : nil)
+                PanelDivider(axis: isOver ? .vertical : .horizontal) { moved in
+                    if isOver {
+                        let start = heightAtStart ?? height
+                        heightAtStart = start
+                        leadingHeight = PanelArrangement.filesHeight(max(start + moved, 1), in: geometry.size.height)
+                        return
+                    }
                     let start = widthAtStart ?? width
                     widthAtStart = start
                     leadingWidth = min(max(start + moved, Self.minimumWidth), widest)
                 } ended: {
                     widthAtStart = nil
+                    heightAtStart = nil
                 }
                 trailing
-                    .frame(maxWidth: .infinity)
+                    .frame(minWidth: isOver ? 0 : nil, maxWidth: .infinity, maxHeight: .infinity, alignment: isOver ? .leading : .center)
             }
         }
     }

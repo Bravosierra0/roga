@@ -1806,6 +1806,54 @@ final class RepositoryModel {
     /// and can be described then (decision 142).
     var hasWorkingTreeRow: Bool { uncommittedFiles > 0 || statusFailure != nil || isJJWorkspace }
 
+    /// Whether the message box shows: while the uncommitted changes are
+    /// selected, unless there are none or git can't list them. In a jj
+    /// workspace an empty change can still be described (decision 142).
+    var showsMessageBox: Bool {
+        guard selectedChanges.isSelected else { return false }
+        return switch selectedChanges.files {
+        case .loading: true
+        case .failed: false
+        case .loaded(let changes): isJJWorkspace || changes.fileCount > 0
+        }
+    }
+
+    /// Whether there are changes to commit or describe, which the composer says
+    /// while something else is selected. A jj workspace has a working copy
+    /// even without any, and one that says and changes nothing isn't waiting.
+    var hasChangesWaiting: Bool {
+        uncommittedFiles > 0 || statusFailure != nil || (isJJWorkspace && composer.hasDescriptionDraft)
+    }
+
+    /// Whether the panels show who last changed each line of a file.
+    var showsBlame: Bool { fileScope?.showing == .blame }
+
+    /// Shows the uncommitted changes, with the keyboard in their message.
+    /// Blame gives way to the diff, since it covers the message box under the
+    /// files.
+    func writeMessage() {
+        let wasBlame = showsBlame
+        if wasBlame, let path = fileScope?.path { showHistory(ofFile: path, showing: .diff) }
+        if showsMessageBox {
+            // A box that comes back as blame goes doesn't hear this yet.
+            composer.takesFocusAsItShows = wasBlame
+            composer.askForFocus()
+        } else {
+            composer.takesFocusAsItShows = true
+            selectChangesOnceTheyShow()
+        }
+    }
+
+    /// How many files have uncommitted changes, as the composer says it.
+    static func filesTitle(_ count: Int, isJJ: Bool) -> String {
+        let kind = isJJ ? "changed" : "uncommitted"
+        return switch count {
+        case 0: "No \(kind) files"
+        case 1: "1 \(kind) file"
+        default: "\(count.formatted()) \(kind) files"
+        }
+    }
+
     /// What the row for uncommitted changes says while git can't list them,
     /// as the sidebar's mark does in its tooltip.
     static let statusFailureTitle = "Can't list uncommitted files"

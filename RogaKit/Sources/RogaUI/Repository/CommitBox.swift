@@ -22,6 +22,10 @@ import SwiftUI
 /// (decision 105).
 struct CommitBox: View {
     @Bindable var composer: CommitComposer
+    /// Whether it's the composer's card, which floats over the graph and draws
+    /// the box's edge, its background and the light around it (decision 175),
+    /// rather than the foot of the panel, under the files.
+    var isFloating = false
     /// Gives the keyboard back to the list of files.
     let leave: () -> Void
     /// The room the text needs.
@@ -81,17 +85,26 @@ struct CommitBox: View {
         }
         .background(Palette.surface)
         .overlay(alignment: .top) {
-            Rectangle()
-                .fill(Palette.separator)
-                .frame(height: 1)
+            if !isFloating {
+                Rectangle()
+                    .fill(Palette.separator)
+                    .frame(height: 1)
+            }
         }
         // The light goes along the box's edge while an agent writes in it
         // (decision 68), which is the line over it.
         .overlay {
-            if generator.isWriting {
+            if generator.isWriting, !isFloating {
                 AgentOutline(shape: .topLine, showsLine: false, isWorking: true)
             }
         }
+        .onAppear {
+            guard composer.takesFocusAsItShows else { return }
+            composer.takesFocusAsItShows = false
+            // Once its text view is in the window.
+            Task { composer.askForFocus() }
+        }
+        .onChange(of: composer.focusRequests) { composer.takesFocusAsItShows = false }
         // A popover whose button has gone, as when the menu started an agent,
         // shouldn't come back with the button.
         .onChange(of: generateButton == .hidden) { _, isHidden in
@@ -890,6 +903,21 @@ private struct CommitFailure: View {
     }
 }
 
+/// A text view that can be asked for the keyboard before it's in a window, as
+/// when the box shows because someone is about to write in it.
+final class MessageTextView: NSTextView {
+    private var takesKeyboardInWindow = false
+
+    func takeKeyboard() {
+        takesKeyboardInWindow = window?.makeFirstResponder(self) == nil
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if takesKeyboardInWindow, window != nil { takeKeyboard() }
+    }
+}
+
 /// The text view for a commit's message. It's AppKit's rather than SwiftUI's, to
 /// put the first line in bold as it's typed, and to leave Tab for moving on.
 struct MessageEditor: NSViewRepresentable {
@@ -932,7 +960,7 @@ struct MessageEditor: NSViewRepresentable {
 
     /// What `makeNSView` makes, which tests call without SwiftUI's context.
     func makeScrollView(coordinator: Coordinator) -> NSScrollView {
-        let textView = NSTextView(usingTextLayoutManager: false)
+        let textView = MessageTextView(usingTextLayoutManager: false)
         textView.delegate = coordinator
         textView.isRichText = false
         textView.importsGraphics = false
@@ -984,7 +1012,7 @@ struct MessageEditor: NSViewRepresentable {
         }
         if focusRequests != coordinator.focusRequests {
             coordinator.focusRequests = focusRequests
-            textView.window?.makeFirstResponder(textView)
+            textView.takeKeyboard()
         }
         // A new width can change how many lines there are. New text has been
         // measured already, on its way to a height that glides.
@@ -996,7 +1024,7 @@ struct MessageEditor: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: MessageEditor
-        weak var textView: NSTextView?
+        weak var textView: MessageTextView?
         var focusRequests: Int
         /// Whether the text view is taking text from the binding, which it
         /// then doesn't need to give back.

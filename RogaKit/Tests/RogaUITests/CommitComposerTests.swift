@@ -73,6 +73,65 @@ struct CommitComposerTests {
         (files ?? []).map(\.path)
     }
 
+    // MARK: Showing the box
+
+    @Test func theBoxShowsOnlyWhileTheChangesAreSelected() async throws {
+        let work = try await worktree()
+        try write("changed\n", to: "README.md", in: work.path)
+        try await open(work)
+        #expect(work.model.showsMessageBox)
+        work.model.selectRow(1)
+        await settled(work)
+        #expect(!work.model.showsMessageBox)
+        #expect(work.model.hasChangesWaiting)
+    }
+
+    @Test func nothingWaitsInACleanWorktree() async throws {
+        let work = try await worktree()
+        await work.model.appear()
+        await settled(work)
+        #expect(!work.model.showsMessageBox)
+        #expect(!work.model.hasChangesWaiting)
+    }
+
+    @Test func writingAMessageGoesBackToTheChangesWithTheKeyboardInIt() async throws {
+        let work = try await worktree()
+        try write("changed\n", to: "README.md", in: work.path)
+        try await open(work)
+        work.composer.message = "Half a thought"
+        work.model.selectRow(1)
+        await settled(work)
+
+        work.model.writeMessage()
+        #expect(work.changes.isSelected)
+        // For the box to take it as it shows.
+        #expect(work.composer.takesFocusAsItShows)
+        #expect(work.composer.message == "Half a thought")
+
+        await settled(work)
+        work.composer.takesFocusAsItShows = false
+        let requests = work.composer.focusRequests
+        work.model.writeMessage()
+        #expect(work.composer.focusRequests == requests + 1)
+        #expect(!work.composer.takesFocusAsItShows)
+    }
+
+    @Test func writingAMessageFromBlameGoesToTheDiffAndTheMessage() async throws {
+        let work = try await worktree()
+        try write("changed\n", to: "README.md", in: work.path)
+        try await open(work)
+        work.model.showHistory(ofFile: "README.md", showing: .blame)
+        await settled(work)
+        #expect(work.model.showsBlame)
+
+        work.model.writeMessage()
+        #expect(!work.model.showsBlame)
+        #expect(work.composer.takesFocusAsItShows)
+        await settled(work)
+        #expect(work.changes.isSelected)
+        #expect(work.model.showsMessageBox)
+    }
+
     // MARK: Staging
 
     @Test func stagingMovesTheFileAtOnceAndGoesToTheNext() async throws {

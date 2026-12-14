@@ -18,6 +18,7 @@ public struct RepositoryCommands: Commands {
     @FocusedValue(\.worktreeCommands) private var worktreeCommands
     @FocusedValue(\.refsPanelVisibility) private var refsPanelVisibility
     @FocusedValue(\.lowerPanelSize) private var lowerPanelSize
+    @FocusedValue(\.canMinimizePanels) private var canMinimizePanels
     @FocusedValue(\.openSettings) private var openSettings
     @AppStorage(RefsPanelSettings.sort) private var refsSort = RefsModel.Sort.name
     @AppStorage(SidebarSettings.groupsByOrganization) private var groupsByOrganization = true
@@ -228,7 +229,7 @@ public struct RepositoryCommands: Commands {
                 if let shorter = size.shorter { lowerPanelSize?.wrappedValue = shorter }
             }
             .keyboardShortcut(LowerPanelSize.shorterShortcut)
-            .disabled(lowerPanelSize == nil || size.shorter == nil)
+            .disabled(lowerPanelSize == nil || size.shorter == nil || (size.shorter == .minimized && canMinimizePanels == false))
             Divider()
         }
         CommandGroup(before: .toolbar) {
@@ -505,10 +506,10 @@ private struct ChangesMenuItems: View {
         }
         Divider()
         Button(isJJ ? "Write Description" : "Write Commit Message") {
-            composer?.askForFocus()
+            repository?.writeMessage()
         }
         .keyboardShortcut(RepositoryCommands.writeMessageShortcut)
-        .disabled(changes?.isSelected != true)
+        .disabled(repository?.hasWorkingTreeRow != true)
         // In a jj workspace, the agent describes the working copy
         // (decision 157).
         generateItems

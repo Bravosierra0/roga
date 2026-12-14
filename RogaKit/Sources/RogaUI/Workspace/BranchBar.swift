@@ -24,6 +24,10 @@ import SwiftUI
 /// narrower first, and then its name gives way to a shorter one, then the
 /// upstream after the branch's name is cut short, and then the name. The
 /// counts and the buttons stay.
+///
+/// The row shows while the review is under history. In a window wide enough to
+/// have it beside history, `GraphComposer` has the same parts at the graph's
+/// foot (decision 175).
 struct BranchBar: View {
     let model: RepositoryModel
     let worktree: Worktree
@@ -77,7 +81,7 @@ struct BranchBar: View {
     /// (decision 127). The agent's words give way while Roga says something
     /// after the branch.
     private func row(words: BranchWords, counts: BranchCounts, rogaIsSpeaking: Bool) -> some View {
-        let line = agentLine
+        let line = Self.agentLine(worktree: worktree, monitor: monitor, marks: marks, list: list)
         let showsLine = line != nil && !rogaIsSpeaking
         return HStack(spacing: 0) {
             if worktree.isBare {
@@ -149,7 +153,7 @@ struct BranchBar: View {
 
     /// What the agents in this worktree are doing, or nil when none is
     /// working, waiting or finished, or agents are turned off.
-    private var agentLine: AgentLine? {
+    static func agentLine(worktree: Worktree, monitor: AgentMonitor, marks: AgentMarksSetting, list: RepositoryList) -> AgentLine? {
         guard !worktree.isBare, let monitor = marks.monitor(monitor) else { return nil }
         return AgentLine(monitor.worktreeAgents(worktree.path, in: list))
     }
