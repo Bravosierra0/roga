@@ -224,6 +224,110 @@ struct LiveRowsTests {
         #expect(model.selectedChanges.isSelected)
     }
 
+    // MARK: Going from one worktree to another
+
+    /// The model of another worktree, which takes the history on screen.
+    private func model(of worktree: LiveWorktree, after shown: RepositoryModel) -> RepositoryModel {
+        let model = RepositoryModel(session: shown.session, worktree: worktree.path, keepsCommitGraphCurrent: { false })
+        model.takeHistory(from: shown)
+        return model
+    }
+
+    /// What the rows of history show, besides the badges and the ring that say
+    /// where you are.
+    private func graph(_ model: RepositoryModel) -> [LaneLayout.Row?] {
+        (0..<model.rowCount).map { model.rowContent($0).lanes }
+    }
+
+    @Test func theGraphStaysStillAsAWorktreeOpens() async throws {
+        var (first, worktrees) = try await makeModel(branches: ["one", "two"], detached: true)
+        for index in worktrees.indices where index != 1 { worktrees[index].facts.uncommittedFiles = index + 1 }
+        first.show(liveWorktrees: worktrees)
+        first.show(uncommittedFiles: 1)
+        first.selectWorkingTreeRow()
+        let last = try #require(worktrees.last)
+        let before = graph(first)
+
+        let second = model(of: last, after: first)
+        // It's there at once, with nothing left to load, and the same.
+        #expect(second.phase.isReady)
+        #expect(second.topRows == first.topRows)
+        #expect(graph(second) == before)
+        // The row someone clicked is its own now, with its files, which it
+        // doesn't have to wait for git for.
+        #expect(second.workingTreeRow == 2)
+        #expect(second.selectedRows == [2])
+        #expect(second.selectedChanges.isSelected)
+        #expect(second.uncommittedFiles == 4)
+        #expect(second.rowContent(2).badges.map(\.kind) == [.currentBranch])
+        #expect(second.rowContent(0).badges.map(\.kind) == [.branch])
+        let version = second.history?.refs
+        await second.load()
+        #expect(second.history?.refs == version)
+        #expect(second.history?.refs == (try await second.session.refs(in: last.path)))
+        #expect(graph(second) == before)
+
+        // And back again.
+        first.takeHistory(from: second)
+        #expect(first.selectedRows == [0])
+        #expect(graph(first) == before)
+    }
+
+    /// A worktree with nothing going on has no row, so the commit it's on is
+    /// selected.
+    @Test func aWorktreeWithNoRowSelectsItsCommit() async throws {
+        var (first, worktrees) = try await makeModel(branches: ["one"], detached: true)
+        worktrees[0].facts.uncommittedFiles = 1
+        first.show(liveWorktrees: worktrees)
+        first.show(uncommittedFiles: 1)
+        for worktree in worktrees.dropFirst() {
+            let model = model(of: worktree, after: first)
+            #expect(!model.selectedChanges.isSelected)
+            #expect(model.selectedCommit.id == worktree.facts.worktree.head)
+            #expect(model.selectedRows.count == 1)
+            #expect(model.topRows == [.worktree(worktrees[0].path)])
+            #expect(model.history?.refs.currentBranch == worktree.facts.worktree.branch)
+        }
+    }
+
+    /// Opening a worktree whose row stays only because someone opened it, or
+    /// going back, folds nothing.
+    @Test func openingAWorktreeFoldsNoRow() async throws {
+        var (first, worktrees) = try await makeModel(branches: ["one", "two", "three", "four"])
+        for index in worktrees.indices { worktrees[index].facts.uncommittedFiles = 1 }
+        first.topRowLimit = 4
+        first.show(liveWorktrees: worktrees)
+        first.show(uncommittedFiles: 1)
+        #expect(first.topRows.map(\.worktree) == [worktrees[0].path, worktrees[1].path, worktrees[2].path, nil])
+        let second = model(of: worktrees[2], after: first)
+        #expect(second.topRows == first.topRows)
+        // One that was folded comes out, and the ones opened before it stay.
+        let third = model(of: worktrees[4], after: second)
+        #expect(third.topRows.compactMap(\.worktree).contains(worktrees[4].path))
+        #expect(third.topRows.compactMap(\.worktree).contains(worktrees[0].path))
+        #expect(third.topRows.compactMap(\.worktree).contains(worktrees[2].path))
+    }
+
+    /// The row of a clean worktree whose agent has finished stays while someone
+    /// is looking at it.
+    @Test func aRowStaysWhileItsSelected() async throws {
+        var (first, worktrees) = try await makeModel(branches: ["one"])
+        worktrees[1].agent = Self.worktree("a", agent: .finished(failed: false)).agent
+        first.show(liveWorktrees: worktrees)
+        let second = model(of: worktrees[1], after: first)
+        #expect(second.workingTreeRow == 0)
+        #expect(second.selectedRows == [0])
+        worktrees[1].agent = nil
+        second.show(liveWorktrees: worktrees)
+        #expect(second.workingTreeRow == 0)
+        #expect(second.rowContent(0).subject == "No uncommitted files")
+        second.selectRow(2)
+        let commit = second.selectedCommit.id
+        #expect(second.workingTreeRow == nil)
+        #expect(second.selectedRows == [1])
+        #expect(second.commit(atRow: 1) == commit)
+    }
+
     @Test func theFoldRowOpensAndCloses() async throws {
         var (model, worktrees) = try await makeModel(branches: ["one", "two", "three", "four"])
         for index in worktrees.indices where index > 0 { worktrees[index].facts.uncommittedFiles = 1 }

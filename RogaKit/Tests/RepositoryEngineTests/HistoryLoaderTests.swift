@@ -18,6 +18,46 @@ struct HistoryLoaderTests {
         #expect(history.ids == (try await gitOrder(sort, in: repository)))
     }
 
+    /// History is the same rows with the same lines wherever it's read, with
+    /// commits made in the same second and worktrees on no branch, so going
+    /// from one worktree to another only changes where `HEAD` is (decision 176).
+    @Test(arguments: [HistoryOrder.Sort.topological, .date])
+    func isTheSameInEveryWorktree(sort: HistoryOrder.Sort) async throws {
+        let repository = try await copyRepository(try await Fixture.repository("basic"))
+        let tree = try await runGit("rev-parse", "HEAD^{tree}", in: repository)
+        // Siblings from the same second, whose order their tips' decides.
+        for name in ["a", "b", "c"] {
+            let commit = try await runGit("commit-tree", "-p", "HEAD", "-m", name, tree, in: repository)
+            if name == "c" {
+                try await runGit("worktree", "add", "--quiet", "--detach", repository + "-c", commit, in: repository)
+            } else {
+                try await runGit("worktree", "add", "--quiet", "-b", name, repository + "-" + name, commit, in: repository)
+            }
+        }
+        let session = try await openSession(repository)
+        let worktrees = try await session.worktrees()
+        #expect(worktrees.count == 4)
+        var histories: [History] = []
+        for worktree in worktrees {
+            var last: History?
+            for try await history in session.history(in: worktree.path, sort: sort) { last = history }
+            histories.append(try #require(last))
+        }
+        let first = histories[0]
+        // The commit of the one on no branch is there, though no ref leads to it.
+        #expect(first.refs.detachedHeads.count == 1)
+        #expect(first.ids.contains(try #require(first.refs.detachedHeads.values.first)))
+        for (worktree, history) in zip(worktrees, histories) {
+            #expect(history.ids == first.ids)
+            #expect((0..<history.rows.count).map { history.lanes.row($0) } == (0..<first.rows.count).map { first.lanes.row($0) })
+            // And the first one's, seen from there, is what git reads there.
+            let seen = first.seen(from: worktree)
+            #expect(seen.refs == history.refs)
+            #expect(seen.head.map(seen.graph.id(at:)) == history.head.map(history.graph.id(at:)))
+            #expect(seen.refsByCommit.mapKeys(seen.graph.id(at:)) == history.refsByCommit.mapKeys(history.graph.id(at:)))
+        }
+    }
+
     @Test func yieldsTheFirstRowsFirst() async throws {
         let session = try await openSession(try await Fixture.History.single.repository())
         let snapshots = try await loadHistory(session, firstRows: 10)
@@ -192,5 +232,11 @@ struct HistoryLoaderTests {
         #expect(refs.unbornBranch == "refs/heads/fresh")
         // The other branches are still listed.
         #expect(refs.refs.contains { $0.name == "refs/heads/main" })
+    }
+}
+
+private extension Dictionary {
+    func mapKeys<Other: Hashable>(_ transform: (Key) -> Other) -> [Other: Value] {
+        Dictionary<Other, Value>(uniqueKeysWithValues: map { (transform($0.key), $0.value) })
     }
 }

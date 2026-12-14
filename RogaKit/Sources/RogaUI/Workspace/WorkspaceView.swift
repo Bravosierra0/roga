@@ -209,10 +209,22 @@ public struct WorkspaceView: View {
         Binding {
             window?.selection
         } set: { selection in
+            handOver(to: selection)
             var changed = window ?? WorkspaceWindow()
             changed.selection = selection
             window = changed
         }
+    }
+
+    /// Has the worktree about to show start from the history on screen, when
+    /// it's another of the same repository's, so that the graph stays still as
+    /// the window goes from one to the other (decision 176).
+    private func handOver(to selection: WorktreeSelection?) {
+        guard let selection, let shown = window?.selection, selection != shown, selection.repository == shown.repository,
+              let model = shownModel, let repository = list.repository(at: shown.repository), case .open(let session) = repository.state,
+              repository.worktrees.contains(where: { $0.path == selection.worktree })
+        else { return }
+        self.model(for: selection, session: session).takeHistory(from: model)
     }
 
     public var body: some View {
@@ -604,14 +616,14 @@ public struct WorkspaceView: View {
     }
 
     /// What shows another of a repository's worktrees in the window, by its
-    /// folder, because of a branch that it has checked out. The worktree's model
-    /// remembers what was selected the last time it showed, so the branch's commit
-    /// replaces that.
+    /// folder, because of its row in history, or of a branch that it has
+    /// checked out. The branch's commit is selected then, rather than the
+    /// worktree's changes.
     private func showWorktree(of selected: WorktreeSelection, session: RepositorySession) -> (String, ObjectID?) -> Void {
         { worktree, commit in
             let shown = WorktreeSelection(repository: selected.repository, worktree: worktree)
-            if let commit { model(for: shown, session: session).select(commit: commit) }
             selection.wrappedValue = shown
+            if let commit { model(for: shown, session: session).select(commit: commit) }
         }
     }
 
@@ -736,6 +748,7 @@ public struct WorkspaceView: View {
                             unlock: unlock,
                             showWorktree: showWorktree
                         )
+                        .id(selected)
                     }
                     RepositoryView(model: model, arrangement: arrangement, showWorktree: showWorktree, lowerPanelSize: fitsPanelsBeside ? $lowerPanelSize.withoutMinimized : $lowerPanelSize) {
                         GraphComposer(
@@ -751,7 +764,7 @@ public struct WorkspaceView: View {
                         )
                     }
                 }
-                .onChange(of: arrangement, initial: true) {
+                .onChange(of: RowRoom(worktree: selected, arrangement: arrangement), initial: true) {
                     // History is short over the panels, so it has room for
                     // fewer worktrees' rows there.
                     model.topRowLimit = arrangement == .beside ? RepositoryModel.mostTopRows : RepositoryModel.mostTopRowsWhenShort
@@ -761,7 +774,10 @@ public struct WorkspaceView: View {
                 // For who the worktree's commits go out as, in the message box
                 // (decision 105).
                 .environment(repository)
-                .id(selected)
+                // The graph stays as the window goes from one of the
+                // repository's worktrees to another, and what belongs to the
+                // worktree around it has an identity of its own.
+                .id(selected.repository)
             } else {
                 // The worktree is gone, and resolving the selection moves the
                 // window to the main worktree.
@@ -769,6 +785,13 @@ public struct WorkspaceView: View {
                     .controlSize(.small)
             }
         }
+    }
+
+    /// Where the panels go, which says how many rows worktrees get at the top
+    /// of the shown one's history.
+    private struct RowRoom: Equatable {
+        var worktree: WorktreeSelection
+        var arrangement: PanelArrangement
     }
 
     private var shown: (ListedRepository, Worktree?)? {

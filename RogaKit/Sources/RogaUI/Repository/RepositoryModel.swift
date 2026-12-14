@@ -427,7 +427,7 @@ final class RepositoryModel {
     @ObservationIgnored var openedWorktrees: Set<String> = []
     /// Whether this worktree's row stays although nothing's going on there any
     /// more, because someone is looking at it.
-    @ObservationIgnored private(set) var holdsOwnRow = false
+    @ObservationIgnored var holdsOwnRow = false
     /// Whether the row for uncommitted changes should be selected once it's there,
     /// as after undoing a commit that left no row behind.
     @ObservationIgnored private var selectsChangesWhenTheyShow = false
@@ -1418,20 +1418,11 @@ final class RepositoryModel {
                     firstSnapshot = false
                     graphGeneration += 1
                     texts = texts.filter { !$0.value.isMissing }
-                    badges = Self.badges(history, isJJ: isJJWorkspace)
-                    remoteOrder = RemoteOrder(configured: remoteNames, refs: history.refs.refs)
                     previewedCommits = []
-                    reviewMain = Self.reviewMain(history.refs)
-                    updateRefRelations(head: history.refs.head)
+                    showRefs(of: history)
                 }
                 self.history = history
-                forgetStaleRecordIfUpdated()
-                updateWorkspaceBadges(history.jj)
-                updateBookmarkMarks(history.jj)
-                updateConflictStacks(history)
-                updateFileRows()
-                updateFading()
-                updateTopRows(redrawing: true)
+                showRows(of: history)
                 findSelectedRows(in: history)
                 phase = .ready
                 isComplete = history.isComplete
@@ -1446,6 +1437,80 @@ final class RepositoryModel {
         } catch {
             phase = .failed(String(describing: error))
         }
+    }
+
+    /// Takes the history on screen from the worktree the window has shown until
+    /// now, so that going from one worktree to another moves nothing in the
+    /// graph, and selects the row of this worktree's changes, or with none, the
+    /// commit `HEAD` is on (decision 176). Every worktree's history is the same
+    /// commits in the same rows, and only says something else about where you
+    /// are.
+    ///
+    /// This model's own history, from the last time it showed, may be older.
+    /// What the window's check finds has changed since is read as always.
+    func takeHistory(from other: RepositoryModel) {
+        guard other !== self, other.session === session, let shown = other.history,
+              let live = other.liveWorktrees.first(where: { $0.path == worktree })
+        else { return }
+        let isUpToDate = other.loadRequest == other.loaded
+        fileScope = nil
+        fileRows = []
+        fileRowVersions = []
+        litCommit = nil
+        sort = other.sort
+        let history = shown.seen(from: live.facts.worktree)
+        self.history = history
+        graphGeneration += 1
+        texts = other.texts
+        remoteNames = other.remoteNames
+        previewedCommits = []
+        missingCommits = []
+        showRefs(of: history)
+        // jj says some things about the workspace it's read in, so a
+        // repository it shares is read again, behind the history on screen.
+        loaded = isUpToDate && history.jj == nil ? loadRequest : nil
+
+        // What the sidebar last found here is newer than what this model did
+        // the last time it showed, and all a new one has until git answers.
+        uncommittedFiles = live.facts.uncommittedFiles
+        stagedFiles = live.stagedFiles
+        statusFailure = live.facts.statusFailure
+        branch.unfinished = live.facts.unfinished
+        liveWorktrees = other.liveWorktrees
+        openedWorktrees = other.openedWorktrees.union([other.worktree, worktree])
+        showsAllTopRows = other.showsAllTopRows
+        holdsOwnRow = false
+        topRows = []
+        topRowLimit = other.topRowLimit
+        showRows(of: history)
+        phase = .ready
+        if let row = workingTreeRow {
+            selectRow(row)
+        } else if let head = history.refs.head {
+            select(commit: head)
+        } else {
+            selectRow(nil)
+        }
+    }
+
+    /// Works out what rows say about the refs of a history that has just come
+    /// in.
+    private func showRefs(of history: History) {
+        badges = Self.badges(history, in: worktree, isJJ: isJJWorkspace)
+        remoteOrder = RemoteOrder(configured: remoteNames, refs: history.refs.refs)
+        reviewMain = Self.reviewMain(history.refs)
+        updateRefRelations(head: history.refs.head)
+    }
+
+    /// Works out what depends on which rows a history that has just come in has.
+    private func showRows(of history: History) {
+        forgetStaleRecordIfUpdated()
+        updateWorkspaceBadges(history)
+        updateBookmarkMarks(history.jj)
+        updateConflictStacks(history)
+        updateFileRows()
+        updateFading()
+        updateTopRows(redrawing: true)
     }
 
     /// Tints these commits in history, or none. Missing commits among them
@@ -2045,18 +2110,31 @@ final class RepositoryModel {
         commits.map { commit in commit.map { ($0.subject, $0.bodyLine) } ?? ("", "") }
     }
 
+    /// The commits' badges: their refs', and for the worktrees on no branch,
+    /// what the app calls them, on the commit each one is on, which may have no
+    /// other name (decision 176).
+    ///
     /// - Parameter isJJ: Whether it's a jj workspace. A detached `HEAD` has no
     ///   badge there, since it's always detached, at the working copy's parent,
     ///   and the working copy's row has the workspace's badge. A remote's
     ///   branch that nothing tracks has a badge of its own there, as jj lists
     ///   it, and so does one a bookmark tracks besides its upstream, with a
     ///   filled cloud (decision 150).
-    private static func badges(_ history: History, isJJ: Bool = false) -> [CommitGraph.Position: [CommitRowContent.Badge]] {
+    private static func badges(_ history: History, in worktree: String, isJJ: Bool = false) -> [CommitGraph.Position: [CommitRowContent.Badge]] {
         let remoteBranches = Set(history.refs.refs.lazy.filter { $0.kind == .remoteBranch }.map(\.name))
         var tracked = Set(history.refs.refs.lazy.filter { $0.kind == .branch }.compactMap(\.upstream))
         if isJJ, let jj = history.jj { tracked.formUnion(jj.trackedRemoteBranches) }
         var badges = history.refsByCommit.mapValues {
             Self.badges(for: $0, currentBranch: history.refs.currentBranch, remoteBranches: remoteBranches, tracked: tracked, joinsUntrackedCopies: !isJJ)
+        }
+        let isWorkspace = { (folder: String) in history.jj?.workspace(at: folder) != nil }
+        let others = history.refs.detachedHeads.filter { folder, _ in
+            ExecutableSearch.realPath(folder) != ExecutableSearch.realPath(worktree) && !isWorkspace(folder)
+        }
+        // Several on one commit have one name, so they share a badge.
+        for head in Set(others.values) {
+            guard let position = history.graph.position(of: head) else { continue }
+            badges[position, default: []].append(CommitRowContent.Badge(title: Worktree.title(detachedAt: head), kind: .otherDetachedHead))
         }
         if !isJJ, history.refs.currentBranch == nil, let head = history.head {
             badges[head, default: []].insert(CommitRowContent.Badge(title: "HEAD", kind: .detachedHead), at: 0)
@@ -2064,15 +2142,17 @@ final class RepositoryModel {
         return badges
     }
 
-    /// Puts each jj workspace's badge where history shows its working copy:
-    /// this one's on the row for uncommitted changes, and the others' on their
-    /// working copies' rows, or their parents' when they fold into them.
-    private func updateWorkspaceBadges(_ jj: JJState?) {
+    /// Puts the badge of each jj workspace that has no row of its own where
+    /// history shows its working copy: on the working copy's row, or its
+    /// parent's when it folds into that. Those git lists as worktrees have a
+    /// row before the first commit (decision 176).
+    private func updateWorkspaceBadges(_ history: History) {
         workspaceBadges = [:]
         workingCopy = nil
-        guard let jj else { return }
+        guard let jj = history.jj else { return }
         let own = jj.workspace(at: worktree)
-        for workspace in jj.workspaces where workspace != own {
+        let haveRows = jj.workspaces(at: history.refs.detachedHeads.keys)
+        for workspace in jj.workspaces where workspace != own && !haveRows.contains(workspace.name) {
             guard let commit = jj.shownCommit(of: workspace) else { continue }
             workspaceBadges[commit, default: []].append(CommitRowContent.Badge(title: workspace.name + "@", kind: .workspace))
         }

@@ -169,6 +169,9 @@ extension RepositoryModel {
     /// - Parameter redrawing: Whether the list has to show its rows again even
     ///   when they're the same ones.
     func updateTopRows(redrawing: Bool = false) {
+        // An agent here may commit the files someone is looking at and finish.
+        // The row stays for as long as they do.
+        if selectedChanges.isSelected, !hasWorkingTreeRow, liveWorktree(worktree)?.agent != nil { holdsOwnRow = true }
         let rows: [TopRow]
         if fileScope != nil {
             // A file's history is this worktree's.
@@ -207,10 +210,16 @@ extension RepositoryModel {
         historyRowsChanged()
     }
 
-    /// The commit a worktree's line runs down to.
+    /// The commit a worktree's line runs down to, by what history read along
+    /// with its commits rather than what the window has read since, so that a
+    /// line never leads to a commit history doesn't have yet.
     private func headPosition(of path: String, in history: History) -> CommitGraph.Position? {
         if path == worktree { return history.head }
-        return liveWorktrees.first { $0.path == path }?.facts.worktree.head.flatMap { history.graph.position(of: $0) }
+        guard let worktree = liveWorktrees.first(where: { $0.path == path })?.facts.worktree else { return nil }
+        let known = history.refs.detachedHeads[path]
+            ?? worktree.branch.flatMap { branch in history.refs.refs.first { $0.name == branch }?.peeled }
+            ?? worktree.head
+        return known.flatMap { history.graph.position(of: $0) }
     }
 
     /// The row of this worktree's uncommitted changes, while it has one.

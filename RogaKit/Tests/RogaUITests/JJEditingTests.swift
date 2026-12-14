@@ -375,18 +375,18 @@ struct JJEditingTests {
     }
 
     /// Double-clicking a row starts a new change on it, named by its
-    /// bookmark, except on the change the working copy is on, and on another
-    /// workspace's working copy (decision 149).
+    /// bookmark, except on the change the working copy is on (decision 149).
     @Test func doubleClickingARowStartsANewChangeOnIt() async throws {
         let repository = try await JJRepository.makeForEditing()
         let model = try await model(in: repository.main)
         let edited = try await repository.log("@", "commit_id")
 
-        for commit in ["parent", "agent work"] {
-            model.goToRow(try row(of: repository.commits[commit], in: model)) { _, _ in }
-            await settled(model)
-            #expect(try await repository.log("@", "commit_id") == edited, "\(commit)")
-        }
+        model.goToRow(try row(of: repository.commits["parent"], in: model)) { _, _ in }
+        await settled(model)
+        #expect(try await repository.log("@", "commit_id") == edited)
+        // Another workspace's working copy isn't among the commits (decision
+        // 176), so there's nothing of it to double-click.
+        #expect((0..<model.rowCount).allSatisfy { model.commit(atRow: $0)?.hex != repository.commits["agent work"] })
 
         model.goToRow(try row(of: repository.commits["base"], in: model)) { _, _ in }
         await settled(model)
@@ -396,8 +396,7 @@ struct JJEditingTests {
     }
 
     /// A change's menu offers a new change on it and editing it, only where
-    /// jj lets it be rewritten, and neither on another workspace's working
-    /// copy. Editing moves the working copy into it (decision 149).
+    /// jj lets it be rewritten. Editing moves the working copy into it (decision 149).
     @Test func aChangesMenuStartsANewChangeOrEditsIt() async throws {
         let repository = try await JJRepository.makeForEditing()
         let model = try await model(in: repository.main)
@@ -410,7 +409,6 @@ struct JJEditingTests {
         #expect(try titles("base") == ["New change on main"])
         // The working copy is on the parent.
         #expect(try titles("parent") == ["Edit this change"])
-        #expect(try titles("agent work").isEmpty)
         // A bookmark's row in the refs panel, as its badge.
         let parentID = try #require(repository.commits["parent"].flatMap { ObjectID(hex: $0) })
         let feature = model.menuEntries(forBranch: "refs/heads/feature", tip: parentID, delete: nil) { _, _ in }
@@ -429,8 +427,7 @@ struct JJEditingTests {
     }
 
     /// A change's menu rebases what the working copy is on onto it, but not
-    /// onto a change the working copy's parent has, the parent itself, or a
-    /// workspace's working copy. It asks first when it moves another
+    /// onto a change the working copy's parent has, or the parent itself. It asks first when it moves another
     /// workspace's working copy (decision 151).
     @Test func aChangesMenuRebasesTheWorkingCopyOntoIt() async throws {
         let repository = try await JJRepository.makeForEditing()
@@ -445,7 +442,6 @@ struct JJEditingTests {
         // main is under the parent, and the agent's working copy is on it.
         #expect(try rebaseTitles(repository.commits["base"]).isEmpty)
         #expect(try rebaseTitles(repository.commits["parent"]).isEmpty)
-        #expect(try rebaseTitles(repository.commits["agent work"]).isEmpty)
         #expect(try rebaseTitles(other) == ["Rebase onto side"])
 
         // From the bookmark's row in the refs panel.
@@ -660,8 +656,7 @@ struct JJEditingTests {
         #expect(try await repository.log("@", "description", in: repository.agent) == "agent, later\n")
     }
 
-    /// A change's menu abandons it where jj lets it be rewritten, but not a
-    /// workspace's working copy. It asks first only when jj deletes the
+    /// A change's menu abandons it where jj lets it be rewritten. It asks first only when jj deletes the
     /// change's bookmarks too, or another workspace is on it, and Undo
     /// brings it back (decisions 154 and 155).
     @Test func aChangesMenuAbandonsItAndUndoBringsItBack() async throws {
@@ -675,7 +670,6 @@ struct JJEditingTests {
             return enabledCommands(entries).first { $0.title.hasPrefix("Abandon") }
         }
         #expect(try abandonRow(repository.commits["base"]) == nil)
-        #expect(try abandonRow(repository.commits["agent work"]) == nil)
 
         let abandonSide = try #require(try abandonRow(side))
         #expect(abandonSide.title == "Abandon this change")

@@ -5,10 +5,12 @@ import GitRunner
 enum RefsLoader {
     /// - Parameter directory: The worktree whose `HEAD` and current branch
     ///   to read, or the git directory for the main worktree's.
+    /// - Parameter listsWorktrees: Whether to find the commits that worktrees on
+    ///   no branch are on as well, as history shows them (decision 176).
     /// - Parameter priority: Lower when nobody is waiting for the refs, as in
     ///   upkeep that runs alongside loading history.
     @concurrent
-    static func load(git: Git, in directory: String, priority: GitCommand.Priority = .normal) async throws -> RefList {
+    static func load(git: Git, in directory: String, listsWorktrees: Bool = false, priority: GitCommand.Priority = .normal) async throws -> RefList {
         // for-each-ref names every ref and marks the current branch, and
         // show-ref gives HEAD and what annotated tags lead to, without
         // reading any objects. show-ref exits with status 1 when there's
@@ -24,6 +26,7 @@ enum RefsLoader {
         tags.successStatuses = [0, 1]
         tags.priority = priority
         async let tagOutput = git.run(tags)
+        async let detachedHeads = listsWorktrees ? detachedHeads(git: git, in: directory, priority: priority) : [:]
 
         let listed: RefListParser.Result
         do {
@@ -54,6 +57,20 @@ enum RefsLoader {
             let name = try await git.text(head)
             unbornBranch = name.isEmpty ? nil : name
         }
-        return RefList(refs: refs, currentBranch: listed.currentBranch, head: shown.head, unbornBranch: unbornBranch)
+        return RefList(refs: refs, currentBranch: listed.currentBranch, head: shown.head, unbornBranch: unbornBranch, detachedHeads: await detachedHeads)
+    }
+
+    /// The commit `HEAD` is on in each worktree that's on no branch. A list
+    /// git can't give leaves them out, since history is still right about
+    /// everything the refs lead to.
+    private static func detachedHeads(git: Git, in directory: String, priority: GitCommand.Priority) async -> [String: ObjectID] {
+        var command = GitCommand(WorktreeListParser.arguments, in: directory)
+        command.priority = priority
+        guard let output = try? await git.run(command).output, let worktrees = try? WorktreeListParser.parse(output) else { return [:] }
+        var heads: [String: ObjectID] = [:]
+        for worktree in worktrees where !worktree.isBare && !worktree.isPrunable && worktree.branch == nil {
+            heads[worktree.path] = worktree.head
+        }
+        return heads
     }
 }

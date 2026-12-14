@@ -1774,8 +1774,13 @@ extension Worktree {
         if isBare { return "bare repository" }
         if let jjWorkspace { return jjWorkspace }
         if let branch { return Ref.shortName(branch) }
-        if let head { return "detached at " + head.hex.prefix(8) }
+        if let head { return Self.title(detachedAt: head) }
         return "HEAD"
+    }
+
+    /// What a worktree on no branch is called, by the commit it's on.
+    static func title(detachedAt head: ObjectID) -> String {
+        "detached at " + head.hex.prefix(8)
     }
 
     /// What its row in the sidebar says: its title, or a jj workspace's name

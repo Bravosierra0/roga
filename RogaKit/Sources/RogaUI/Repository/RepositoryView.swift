@@ -42,19 +42,33 @@ struct RepositoryView<Composer: View>: View {
         // and a drag would change the saved size and leave the line where it was.
         let _ = (commitPanelHeight, changesPanelHeight, commitPanelWidth, lowerPanelSize, historyWidth, filesHeight)
         content
-            .task(id: model.loadRequest) {
+            .task(id: Showing(worktree: model.worktree, request: model.loadRequest)) {
                 model.updateCommitGraph()
                 await model.appear()
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 model.becameActive()
             }
-            .onChange(of: fileLayout, initial: true) {
+            .onChange(of: FilesShown(worktree: model.worktree, layout: fileLayout), initial: true) {
                 model.fileList.layout = fileLayout
             }
             .focusedSceneValue(\.repository, model)
             .focusedSceneValue(\.lowerPanelSize, model.phase.isReady ? $lowerPanelSize : nil)
             .modifier(RepositoryDialogs(model: model))
+    }
+
+    /// The history to load, and whose. The view stays as the window goes from one
+    /// of the repository's worktrees to another (decision 176), which takes
+    /// another model.
+    private struct Showing: Equatable {
+        var worktree: String
+        var request: RepositoryModel.LoadRequest
+    }
+
+    /// The same for how the panels list files.
+    private struct FilesShown: Equatable {
+        var worktree: String
+        var layout: FileLayout
     }
 
     /// How much of history shows beside uncommitted changes until someone drags the
@@ -75,7 +89,6 @@ struct RepositoryView<Composer: View>: View {
             }
         case .loading, .ready:
             let showsChanges = model.selectedChanges.isSelected
-            let scope = model.fileScope
             let isBeside = arrangement == .beside
             PanelSplit(
                 arrangement: arrangement,
@@ -96,34 +109,43 @@ struct RepositoryView<Composer: View>: View {
                     }
                     if isBeside {
                         composer
+                            .id(model.worktree)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
                     }
                 }
             } lower: {
-                if !model.phase.isReady {
-                    Palette.surface
-                } else if let scope, scope.showing == .blame {
-                    BlamePanel(model: model, scope: scope, size: $lowerPanelSize)
-                } else {
-                    PanelColumns(arrangement: arrangement, leadingWidth: $commitPanelWidth, leadingHeight: $filesHeight) {
-                        if showsChanges {
-                            ChangesPanel(selection: model.selectedChanges, composer: model.composer, showsBox: !isBeside, canStash: model.canStash, stash: model.stashChanges, workingCopyChange: model.workingCopyChange)
-                        } else {
-                            CommitPanel(model: model)
-                        }
-                    } trailing: {
-                        DiffPanel(
-                            selection: model.selectedFile,
-                            changes: showsChanges ? model.selectedChanges : nil,
-                            submoduleCommands: model.isJJWorkspace ? nil : SubmoduleCommands(stage: model.stageSubmodule, update: model.updateSubmodule),
-                            size: $lowerPanelSize,
-                            blame: { [weak model] in model?.toggleBlame() }
-                        )
-                    }
-                }
+                review(of: model)
+                    // The panels belong to the worktree, and history stays.
+                    .id(model.worktree)
             }
             .environment(\.fileMenu, { [weak model] file in model?.fileMenu(for: file) ?? [] })
             .environment(\.isJJWorkspace, model.isJJWorkspace)
+        }
+    }
+
+    /// The files and the diff of what's selected, or a file's blame.
+    @ViewBuilder private func review(of model: RepositoryModel) -> some View {
+        let showsChanges = model.selectedChanges.isSelected
+        if !model.phase.isReady {
+            Palette.surface
+        } else if let scope = model.fileScope, scope.showing == .blame {
+            BlamePanel(model: model, scope: scope, size: $lowerPanelSize)
+        } else {
+            PanelColumns(arrangement: arrangement, leadingWidth: $commitPanelWidth, leadingHeight: $filesHeight) {
+                if showsChanges {
+                    ChangesPanel(selection: model.selectedChanges, composer: model.composer, showsBox: arrangement == .under, canStash: model.canStash, stash: model.stashChanges, workingCopyChange: model.workingCopyChange)
+                } else {
+                    CommitPanel(model: model)
+                }
+            } trailing: {
+                DiffPanel(
+                    selection: model.selectedFile,
+                    changes: showsChanges ? model.selectedChanges : nil,
+                    submoduleCommands: model.isJJWorkspace ? nil : SubmoduleCommands(stage: model.stageSubmodule, update: model.updateSubmodule),
+                    size: $lowerPanelSize,
+                    blame: { [weak model] in model?.toggleBlame() }
+                )
+            }
         }
     }
 }

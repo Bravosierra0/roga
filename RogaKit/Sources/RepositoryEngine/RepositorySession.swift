@@ -100,13 +100,15 @@ public actor RepositorySession {
             .load(sort: sort)
     }
 
-    /// Lists every ref, and the commit the worktree's `HEAD` points to.
+    /// Lists every ref, the commit the worktree's `HEAD` points to, and the
+    /// commits that worktrees on no branch are on, which is what history starts
+    /// from.
     ///
     /// - Parameter worktree: The worktree's folder, or nil for the one the
     ///   session was opened from.
     @concurrent
     public nonisolated func refs(in worktree: String? = nil) async throws -> RefList {
-        try await RefsLoader.load(git: git, in: worktree ?? location.directory)
+        try await RefsLoader.load(git: git, in: worktree ?? location.directory, listsWorktrees: true)
     }
 
     /// Lists every branch, remote, tag and stash, with what the refs panel says

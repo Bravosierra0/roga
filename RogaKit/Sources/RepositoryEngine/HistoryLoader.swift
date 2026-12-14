@@ -33,16 +33,41 @@ public struct History: Sendable {
     public var immutable = AncestorSet()
 }
 
+extension History {
+    /// The same history for another of the repository's worktrees, whose
+    /// `HEAD` is all that's different about it: history starts from the same
+    /// commits in each one (decision 176). What jj says of the workspace it was
+    /// read in, which is how far the trunk is ahead of it, is left out until
+    /// it's read there.
+    public func seen(from worktree: Worktree) -> History {
+        var history = self
+        let branch = worktree.branch.flatMap { name in refs.refs.first { $0.name == name } }
+        history.refs.currentBranch = branch?.name
+        history.refs.unbornBranch = branch == nil ? worktree.branch : nil
+        history.refs.head = if let branch {
+            branch.peeled
+        } else if worktree.branch == nil {
+            refs.detachedHeads[worktree.path] ?? worktree.head
+        } else {
+            nil
+        }
+        history.head = history.refs.head.flatMap { graph.position(of: $0) }
+        history.refsByCommit = HistoryLoader.refsByCommit(history.refs, in: graph)
+        history.jj?.trunk = nil
+        return history
+    }
+}
+
 /// Loads a repository's history: its refs, the commits in its commit-graph
 /// files, and the commits newer than those, which `git rev-list` lists. Then
 /// it puts the commits in order with `HistoryOrder`, and lays out the graph
 /// with `LaneLayout`.
 ///
-/// History shows the commits reachable from `HEAD` and from every branch,
-/// remote branch and tag, which is what `git log HEAD --branches --remotes
-/// --tags` shows. In a repository jj shares, it also starts from jj's visible
-/// heads, which can have no branch: other workspaces' working copies, and
-/// changes nobody has set a bookmark on (decision 141).
+/// History shows the commits reachable from every branch, remote branch and
+/// tag, which is what `git log --branches --remotes --tags` shows, and from
+/// the commits that worktrees on no branch are on (decision 176). In a
+/// repository jj shares, it also starts from jj's visible heads, which can
+/// have no branch: changes nobody has set a bookmark on (decision 141).
 struct HistoryLoader: Sendable {
     let git: Git
     let location: RepositoryLocation
@@ -77,7 +102,7 @@ struct HistoryLoader: Sendable {
 
     @concurrent
     private func load(sort: HistoryOrder.Sort, yield: @Sendable (History) -> Void) async throws {
-        async let listedRefs = RefsLoader.load(git: git, in: directory)
+        async let listedRefs = RefsLoader.load(git: git, in: directory, listsWorktrees: true)
         async let turnedOff = CommitGraphUpdate.Reason.isTurnedOffInGit(git: git, in: directory)
         // History without jj's heads is still right about everything git
         // knows, so a jj that fails leaves them out rather than failing history.
@@ -122,7 +147,7 @@ struct HistoryLoader: Sendable {
         files stored: CommitGraph?,
         yield: @Sendable (History) -> Void
     ) async throws {
-        let tips = Self.tips(refs) + (jj?.extraTips(besidesWorkspaceAt: directory) ?? [])
+        let tips = Self.tips(refs) + (jj?.extraTips(besidesWorkspacesAt: [directory] + refs.detachedHeads.keys) ?? [])
         let newer = try await newerCommits(tips: tips, graph: stored)
         let graph = try (stored ?? CommitGraph(format: location.format)).adding(newer)
 
@@ -232,16 +257,21 @@ struct HistoryLoader: Sendable {
         return value
     }
 
-    /// The commits history starts from: `HEAD`, then what every branch,
-    /// remote branch and tag leads to, in the order of their names, as git
-    /// orders them for `git log HEAD --branches --remotes --tags`. Anything
-    /// that isn't a commit is left out later, because it has no position.
+    /// The commits history starts from: what every branch, remote branch and
+    /// tag leads to, in the order of their names, as git orders them for `git
+    /// log --branches --remotes --tags`, then the commits that worktrees on no
+    /// branch are on. Anything that isn't a commit is left out later, because
+    /// it has no position.
+    ///
+    /// They're the same commits in the same order whichever of the worktrees
+    /// the history is for, because commits made in the same second are in the
+    /// order of their tips. So history stays as it is when a window goes from
+    /// one worktree to another (decision 176).
     static func tips(_ refs: RefList) -> [ObjectID] {
-        var tips: [ObjectID] = []
-        if let head = refs.head { tips.append(head) }
-        for ref in refs.refs where ref.kind != .other {
-            tips.append(ref.peeled)
-        }
+        var tips = refs.refs.filter { $0.kind != .other }.map(\.peeled)
+        // `HEAD` is among them already, unless its worktree couldn't be listed.
+        let heads = Set(refs.detachedHeads.values).union([refs.head].compactMap(\.self)).subtracting(tips)
+        tips += heads.sorted { $0.hex < $1.hex }
         return tips
     }
 

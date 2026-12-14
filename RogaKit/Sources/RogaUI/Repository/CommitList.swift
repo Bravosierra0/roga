@@ -34,6 +34,7 @@ struct CommitList: NSViewRepresentable {
         context.coordinator.showWorktree = showWorktree
         context.coordinator.worktreeMenu = context.environment.worktreeRowMenu
         context.coordinator.agentAnimationName = context.environment[ListedRepository.self]?.folderName ?? ""
+        context.coordinator.follow(model)
         context.coordinator.controller.footRoom = footRoom
         context.coordinator.show(version, selecting: selectedRows)
     }
@@ -53,43 +54,63 @@ struct CommitList: NSViewRepresentable {
         /// it starts over as the rows around it change.
         private var labels: [String: LiveRowLabelView] = [:]
 
-        private let model: RepositoryModel
+        /// The model of the worktree the window shows, which changes as the
+        /// window goes to another while the list stays (decision 176).
+        private var model: RepositoryModel
 
         init(model: RepositoryModel) {
             self.model = model
             controller = CommitTableController(source: CommitTableController.Source(
-                count: { model.rowCount },
-                content: { model.rowContent($0) },
-                loadText: { await model.loadText(for: $0) },
-                selectRows: { _ in }
+                count: { 0 }, content: { _ in CommitRowContent(shortID: "") }, loadText: { _ in [] }, selectRows: { _ in }
             ))
-            controller.source.selectRows = { [unowned self] rows in
-                // A click on another worktree's row shows that worktree, whose
-                // row is in the same place (decision 176).
-                if rows.count == 1, let row = rows.first, let worktree = model.otherWorktree(atRow: row) {
-                    showWorktree(worktree, nil)
-                } else {
-                    model.selectRows(rows)
-                }
+            controller.source = source
+            follow(model)
+        }
+
+        /// What the list shows, which is always the model's of the worktree on
+        /// screen.
+        private var source: CommitTableController.Source {
+            var source = CommitTableController.Source(
+                count: { [unowned self] in model.rowCount },
+                content: { [unowned self] in model.rowContent($0) },
+                loadText: { [weak self] in await self?.model.loadText(for: $0) ?? [] },
+                selectRows: { [unowned self] in select($0) }
+            )
+            source.rowsBeforeCommits = { [unowned self] in model.rowOffset }
+            source.label = { [unowned self] in label(atRow: $0) }
+            source.toggleFold = { [unowned self] in model.toggleTopRows() }
+            source.checkOut = { [unowned self] badge in model.checkOut(badge, showWorktree: showWorktree) }
+            source.goToRow = { [unowned self] row in model.goToRow(row, showWorktree: showWorktree) }
+            source.menuEntries = { [unowned self] row, badge in
+                model.menuEntries(forRow: row, badge: badge, worktreeMenu: worktreeMenu, showWorktree: showWorktree)
             }
-            controller.source.rowsBeforeCommits = { model.rowOffset }
-            controller.source.label = { [unowned self] row in label(atRow: row, of: model) }
-            controller.source.toggleFold = { model.toggleTopRows() }
-            // The window builds a new list each time it shows the worktree, and
-            // a list that's gone shows nothing.
-            model.rowsInView = { [weak controller = self.controller] in controller?.rowsInView ?? 0..<0 }
-            controller.source.checkOut = { [unowned self] badge in
-                model.checkOut(badge) { [unowned self] in showWorktree($0, $1) }
+            source.pointAtRow = { [unowned self] in model.pointAt(row: $0) }
+            source.resolveConflict = { [unowned self] in model.resolveConflict(atRow: $0) }
+            source.cancel = { [unowned self] in model.leaveFileScope() }
+            return source
+        }
+
+        /// Shows another worktree's history in the list, which has the same
+        /// commits in the same rows, so nothing moves.
+        func follow(_ model: RepositoryModel) {
+            if model !== self.model {
+                self.model.rowsInView = { 0..<0 }
+                self.model = model
+                shownVersion = nil
             }
-            controller.source.goToRow = { [unowned self] row in
-                model.goToRow(row) { [unowned self] in showWorktree($0, $1) }
+            // The window builds a new list when it shows another repository,
+            // and a list that's gone shows nothing.
+            model.rowsInView = { [weak controller] in controller?.rowsInView ?? 0..<0 }
+        }
+
+        /// A click on another worktree's row shows that worktree, whose row is
+        /// in the same place (decision 176).
+        private func select(_ rows: IndexSet) {
+            if rows.count == 1, let row = rows.first, let worktree = model.otherWorktree(atRow: row) {
+                showWorktree(worktree, nil)
+            } else {
+                model.selectRows(rows)
             }
-            controller.source.menuEntries = { [unowned self] row, badge in
-                model.menuEntries(forRow: row, badge: badge, worktreeMenu: worktreeMenu) { [unowned self] in showWorktree($0, $1) }
-            }
-            controller.source.pointAtRow = { row in model.pointAt(row: row) }
-            controller.source.resolveConflict = { row in model.resolveConflict(atRow: row) }
-            controller.source.cancel = { model.leaveFileScope() }
         }
 
         func show(_ version: Int, selecting rows: IndexSet) {
@@ -97,6 +118,7 @@ struct CommitList: NSViewRepresentable {
                 shownVersion = version
                 let worktrees = Set(model.topRows.compactMap(\.worktree))
                 labels = labels.filter { worktrees.contains($0.key) }
+                for (worktree, label) in labels { label.rootView = content(of: worktree) }
                 controller.reloadData()
             }
             controller.select(rows: rows)
@@ -104,12 +126,16 @@ struct CommitList: NSViewRepresentable {
 
         /// What an agent says in a worktree's row, or nil for a row that says
         /// something else.
-        private func label(atRow row: Int, of model: RepositoryModel) -> NSView? {
+        private func label(atRow row: Int) -> NSView? {
             guard model.agentWords(atRow: row) != nil, let worktree = model.topRows[row].worktree else { return nil }
             if let label = labels[worktree] { return label }
-            let label = LiveRowLabelView(rootView: LiveRowLabel(model: model, worktree: worktree, animationName: agentAnimationName))
+            let label = LiveRowLabelView(rootView: content(of: worktree))
             labels[worktree] = label
             return label
+        }
+
+        private func content(of worktree: String) -> LiveRowLabel {
+            LiveRowLabel(model: model, worktree: worktree, animationName: agentAnimationName)
         }
     }
 }
