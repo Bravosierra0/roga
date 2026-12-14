@@ -508,7 +508,7 @@ public final class RepositoryList {
     }
 
     /// Takes the lock off a linked worktree, then lists the repository's
-    /// worktrees again, so that its row and its tab stop showing the lock. It
+    /// worktrees again, so that its rows stop showing the lock. It
     /// looks again even when git refuses, as when something else unlocked it
     /// first, so that the list shows what's true.
     ///

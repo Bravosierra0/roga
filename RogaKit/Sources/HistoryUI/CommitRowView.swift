@@ -753,8 +753,11 @@ struct CommitRowLayout {
     private static let gap: CGFloat = 10
     /// The space between a row's graph and its text.
     private static let graphGap: CGFloat = 6
-    /// The room a row's subject keeps before the columns on the right give way.
-    private static let minimumSubjectWidth: CGFloat = 120
+    /// The room a row's badges and subject keep before the columns on the right
+    /// give way: a branch's name and about four words. Beside the review, where
+    /// history is at most 500 points wide until someone drags it wider, that
+    /// leaves only the short ID (decision 176).
+    private static let minimumSubjectWidth: CGFloat = 200
 
     /// The columns on the right that fit.
     private(set) var columns: [Column] = []

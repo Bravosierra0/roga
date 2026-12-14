@@ -257,8 +257,8 @@ struct WorktreeDeletionModelTests {
         #expect(failure.title == "Can't delete origin/topic")
         #expect(failure.summary == "The worktree and local branch were deleted. The remote branch origin/topic could not be deleted.")
         #expect(failure.command == ["push", "--delete", "origin", "refs/heads/topic"])
-        #expect(failure.note == "To try again, use Delete from Remote… in the refs panel.")
-        // The refs panel's remote branch is still there to try again from.
+        #expect(failure.note == "To try again, choose Delete… from its commit's menu in history.")
+        // The remote branch is still there to try again from.
         #expect(try await exists("refs/remotes/origin/topic", in: setup.work))
     }
 

@@ -78,7 +78,7 @@ extension RepositoryModel {
         }
     }
 
-    /// Shows a stash that was just made, before the refs panel has read it again.
+    /// Shows a stash that was just made, before the refs card has read it again.
     private func showNewStash(_ commit: ObjectID) async {
         let subject = (try? await session.commits([commit]))?.first??.subject ?? ""
         select(stash: StashDetails(position: 0, commit: commit, date: Int64(Date().timeIntervalSince1970), message: subject))

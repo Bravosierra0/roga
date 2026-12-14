@@ -17,8 +17,8 @@ enum PanelArrangement: Equatable {
     /// commit's subject after a few lanes, and for the composer's buttons.
     nonisolated static let minimumHistoryWidth = 320.0
     /// The narrowest the review gets beside history, which is what the diff
-    /// has under history in a new window, with the sidebar and the refs panel
-    /// beside it. So a new window has the review beside history.
+    /// had under history in a new window while the refs had a panel beside it
+    /// (decision 175).
     nonisolated static let minimumReviewWidth = 356.0
     /// The narrowest blame gets there: its gutter, which is 264 points and the
     /// lines' numbers, and about as much code as a narrow diff has.

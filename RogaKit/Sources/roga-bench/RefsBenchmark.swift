@@ -3,7 +3,7 @@ import GitCore
 import GitRunner
 import RepositoryEngine
 
-/// Measures reading what the refs panel lists, as the app does when the panel
+/// Measures reading what the refs card lists, as the app does when the card
 /// shows and each time Roga becomes active.
 struct RefsBenchmark {
     var worktree: String

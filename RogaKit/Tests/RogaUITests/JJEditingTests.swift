@@ -355,7 +355,7 @@ struct JJEditingTests {
         }
     }
 
-    /// Double-clicking a bookmark, on its badge or its row in the refs panel,
+    /// Double-clicking a bookmark, on its badge or its row in the refs card,
     /// starts a new change where it is, and the working copy's files stay in
     /// their change (decision 149).
     @Test func doubleClickingABookmarkStartsANewChangeThere() async throws {
@@ -409,7 +409,7 @@ struct JJEditingTests {
         #expect(try titles("base") == ["New change on main"])
         // The working copy is on the parent.
         #expect(try titles("parent") == ["Edit this change"])
-        // A bookmark's row in the refs panel, as its badge.
+        // A bookmark's row in the refs card, as its badge.
         let parentID = try #require(repository.commits["parent"].flatMap { ObjectID(hex: $0) })
         let feature = model.menuEntries(forBranch: "refs/heads/feature", tip: parentID, delete: nil) { _, _ in }
         #expect(enabledCommands(feature).map(\.title).filter { $0.hasPrefix("New change") || $0.hasPrefix("Edit") } == ["Edit this change"])
@@ -444,7 +444,7 @@ struct JJEditingTests {
         #expect(try rebaseTitles(repository.commits["parent"]).isEmpty)
         #expect(try rebaseTitles(other) == ["Rebase onto side"])
 
-        // From the bookmark's row in the refs panel.
+        // From the bookmark's row in the refs card.
         let otherID = try #require(ObjectID(hex: other))
         let side = model.menuEntries(forBranch: "refs/heads/side", tip: otherID, delete: nil) { _, _ in }
         try #require(enabledCommands(side).first { $0.title == "Rebase onto side" }).action()

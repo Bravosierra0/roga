@@ -13,7 +13,7 @@ struct DiffPanel: View {
     /// The worktree's uncommitted changes, while they're what's showing, which
     /// gives the header a button for staging the file.
     var changes: SelectedChanges?
-    /// What staging and updating do for a submodule that the refs panel lists,
+    /// What staging and updating do for a submodule that the refs card lists,
     /// which gives the header the buttons its row under Unstaged has
     /// (decision 75). A view that's tested on its own has none.
     var submoduleCommands: SubmoduleCommands?
@@ -417,7 +417,7 @@ private struct FileTitle: View {
     }
 }
 
-/// What the header's buttons do for a submodule that the refs panel lists,
+/// What the header's buttons do for a submodule that the refs card lists,
 /// which has no list of uncommitted files behind it to stage through.
 struct SubmoduleCommands {
     /// Records the commit that's checked out.
@@ -427,7 +427,7 @@ struct SubmoduleCommands {
 }
 
 /// The header's buttons for a submodule's row under uncommitted changes, and
-/// for a submodule that the refs panel lists, which go by what staging it
+/// for a submodule that the refs card lists, which go by what staging it
 /// would do (decision 75).
 ///
 /// - A checkout with new commits has **Stage**, which records them.

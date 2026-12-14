@@ -38,7 +38,7 @@
 // does. It only reads the worktree, and it needs one with its files checked
 // out, which the clone for the history benchmark doesn't have.
 //
-// The refs benchmark reads what the refs panel lists. It only reads the
+// The refs benchmark reads what the refs card lists. It only reads the
 // repository, so the clone for the history benchmark works.
 //
 // The replay benchmark works out the replay of HEAD, for the last N days or

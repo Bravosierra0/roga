@@ -63,8 +63,8 @@ struct RogaApplication: App {
                 .environment(setup)
                 .environment(FolderRequests.shared)
         }
-        // Wide enough for the sidebar, the refs panel and the panels between
-        // them. On a smaller screen, `WindowFitsScreen` trims it to fit.
+        // Wide enough for the sidebar, history and the review beside it.
+        // On a smaller screen, `WindowFitsScreen` trims it to fit.
         .defaultSize(WindowSize.preferred)
         // Roga draws the row along the top itself (decision 96).
         .windowStyle(.hiddenTitleBar)

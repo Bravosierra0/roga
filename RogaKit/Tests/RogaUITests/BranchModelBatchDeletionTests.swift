@@ -4,7 +4,7 @@ import RepositoryEngine
 import Testing
 @testable import RogaUI
 
-/// Deleting a folder of local branches, or the ones picked in the refs panel,
+/// Deleting a folder of local branches, or the ones picked in the refs card,
 /// from one dialog with a switch for each (decision 121).
 extension BranchModelTests {
     /// Asks about deleting local branches by their short names, and waits for

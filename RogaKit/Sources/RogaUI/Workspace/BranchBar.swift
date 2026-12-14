@@ -1,14 +1,13 @@
 import GitCore
 import SwiftUI
 
-/// The row under the tabs, at the top of the middle column, which says where the
-/// worktree's branch stands and acts on it (decision 95). It holds what the
-/// title row held before the tabs took that row: the branch, and after its name
+/// The row under the title row, at the top of the middle column, which says where
+/// the worktree's branch stands and acts on it (decision 95). It holds the
+/// branch, which opens the refs card (decision 176), and after its name
 /// how far it is from its upstream (decision 133), then at the right end the
 /// counts, which pull and push (decisions 19 and 124), Fetch and New Branch, or
 /// in a jj workspace the Operation Log (decision 141), a thin line, and the
-/// order of history. It's as tall as a panel's header and
-/// lines up with the refs panel's. Who the commits go out as isn't here, since
+/// order of history. It's as tall as a panel's header. Who the commits go out as isn't here, since
 /// it's the whole repository's, and the title row has it (decision 105).
 ///
 /// Everything is on one line (decision 138). After the branch, a short line
@@ -33,15 +32,13 @@ struct BranchBar: View {
     let worktree: Worktree
     let monitor: AgentMonitor
     let list: RepositoryList
-    /// The repository's name, for the branch's popover.
+    /// The repository's name, for what the refs card says about the checkout.
     let repositoryName: String
     /// The repository's folder name, which picks the daily animation of an
     /// agent's mark (decision 171).
     let folderName: String
-    /// Goes to the refs panel's filter, or nil when the refs panel doesn't fit.
-    let switchBranch: (() -> Void)?
-    /// Takes the worktree's lock off, from the branch's popover.
-    let unlock: () -> Void
+    /// What's done with the repository's worktrees, from the refs card.
+    let actions: WorktreeActions
     /// Shows one of the repository's worktrees in the window.
     let showWorktree: (String, ObjectID?) -> Void
     /// Whether the row shows what agents are doing. It follows the sidebar's
@@ -71,7 +68,7 @@ struct BranchBar: View {
     static let buttonSize = IconButtonStyle().size
 
     var body: some View {
-        BranchActivity(branch: model.branch, switchBranch: switchBranch) { words, counts, speaks in
+        BranchActivity(branch: model.branch, switchBranch: model.openRefs) { words, counts, speaks in
             row(words: words, counts: counts, rogaIsSpeaking: speaks)
         }
     }
@@ -92,7 +89,7 @@ struct BranchBar: View {
                     .padding(.leading, Self.leadingPadding)
             } else {
                 HStack(spacing: 0) {
-                    BranchControl(branch: model.branch, worktree: worktree, repositoryName: repositoryName, switchBranch: switchBranch, unlock: unlock, jj: model.jjBranchLine)
+                    BranchControl(model: model, worktree: worktree, repositoryName: repositoryName, folderName: folderName, actions: actions, showWorktree: showWorktree)
                         .padding(.leading, Self.leadingPadding - Self.partPadding)
                         .layoutPriority(1)
                     // Roga's words stay whole, and the branch's name is cut

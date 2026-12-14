@@ -309,7 +309,7 @@ public struct CommitRowContent: Hashable {
     public var isFaded: Bool
     /// Whether the row is lit in its lane's color, because the pointer is over
     /// something of the commit's elsewhere, such as a block of its lines in a
-    /// blame, as pointing at a branch lights its tab (decision 119).
+    /// blame.
     public var isLit: Bool
     /// Whether the row is a jj change jj won't rewrite, which a diamond in
     /// place of its dot says, as `jj log` draws ◆ (decision 159).

@@ -1375,7 +1375,7 @@ struct BranchModelTests {
         }.first
     }
 
-    @Test func pushesATagFromItsMenuInTheRefsPanelAndSaysSo() async throws {
+    @Test func pushesATagFromItsMenuInTheRefsCardAndSaysSo() async throws {
         let clones = try await clones()
         try await git("tag", "v0.0.1", in: clones.work)
         let tip = try await git("rev-parse", "HEAD", in: clones.work)

@@ -417,8 +417,8 @@ final class BlameGutter: NSView {
             }
         }
     }()
-    /// What lights a block whose commit's row the pointer is over in history,
-    /// as pointing at a branch lights its tab (decision 119): the first lane's
+    /// What lights a block whose commit's row the pointer is over in history:
+    /// the first lane's
     /// color, which every row of a file's history is in.
     private static let lit = ColorTheme.following(alpha: 0.14) { $0.lanes[0] }
 

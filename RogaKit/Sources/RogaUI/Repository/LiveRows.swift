@@ -137,6 +137,12 @@ extension RepositoryModel {
         updateTopRows(redrawing: changed)
     }
 
+    /// Opens the refs card, from the branch's name, or from the title row in a
+    /// bare repository, which has no branch checked out.
+    func openRefs() {
+        refs.openCard(at: isBare ? .titleRow : .branch)
+    }
+
     /// What's known about a worktree, with what this model has read itself for
     /// its own, which is fresher than the sidebar's look.
     func liveWorktree(_ path: String) -> LiveWorktree? {

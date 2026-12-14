@@ -66,7 +66,7 @@ enum HistoryMenu {
         /// jj's words (decision 143).
         var isJJ = false
         /// Whether jj shares the repository, where a new folder is a jj
-        /// workspace made from the sidebar or the tabs, so Worktree here… goes
+        /// workspace made from a worktree's own menu, so Worktree here… goes
         /// (decision 146).
         var makesJJWorkspaces = false
     }
@@ -105,7 +105,7 @@ enum HistoryMenu {
         var rename: (() -> Void)?
         var delete: Delete?
         /// Deletes each remote's copy of the branch, after `delete`, for a row in
-        /// the refs panel that stands for the copies too (decision 135).
+        /// the refs card that stands for the copies too (decision 135).
         var deleteFromRemotes: [Delete] = []
         /// Checks out the branch from one remote or another, in place of Check
         /// out, for a branch only on remotes that more than one remote has, since
@@ -149,7 +149,7 @@ enum HistoryMenu {
         var action: () -> Void
     }
 
-    /// The row that deletes what the menu acts on, which history and the refs panel
+    /// The row that deletes what the menu acts on, which history and the refs card
     /// word differently.
     struct Delete {
         var title: String
@@ -214,7 +214,7 @@ enum HistoryMenu {
         }
         var copy: [RefMenu.Entry] = []
         // A row's short ID is its change ID here, unless jj couldn't say, and
-        // the refs panel's rows only know the hash.
+        // the refs card's rows only know the hash.
         if !target.shortID.isEmpty, target.shortID != String(target.commit.hex.prefix(target.shortID.count)) {
             copy.append(.command("Change ID") { actions.copy(target.shortID) })
         }
@@ -487,7 +487,7 @@ extension RepositoryModel {
         }
     }
 
-    /// What right-clicking a branch's row in the refs panel offers. Only the
+    /// What right-clicking a branch's row in the refs card offers. Only the
     /// commit at its tip is known here, and whether `HEAD` has it comes from how
     /// the branch stands against `HEAD`.
     ///
@@ -522,7 +522,7 @@ extension RepositoryModel {
         return HistoryMenu.entries(for: target, in: situation, actions: actions)
     }
 
-    /// What right-clicking a tag in the refs panel offers, which is what its badge
+    /// What right-clicking a tag in the refs card offers, which is what its badge
     /// in history offers.
     ///
     /// - Parameter looksForHead: Whether to find out if `HEAD` has the commit, which

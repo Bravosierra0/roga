@@ -16,11 +16,10 @@ public struct RepositoryCommands: Commands {
     @FocusedValue(\.sidebarVisibility) private var sidebarVisibility
     @FocusedValue(\.deleteSelectedWorktree) private var deleteSelectedWorktree
     @FocusedValue(\.worktreeCommands) private var worktreeCommands
-    @FocusedValue(\.refsPanelVisibility) private var refsPanelVisibility
     @FocusedValue(\.lowerPanelSize) private var lowerPanelSize
     @FocusedValue(\.canMinimizePanels) private var canMinimizePanels
     @FocusedValue(\.openSettings) private var openSettings
-    @AppStorage(RefsPanelSettings.sort) private var refsSort = RefsModel.Sort.name
+    @AppStorage(RefsCardSettings.sort) private var refsSort = RefsModel.Sort.name
     @AppStorage(SidebarSettings.groupsByOrganization) private var groupsByOrganization = true
     @AppStorage(SidebarSettings.sort) private var sidebarSort = SidebarSort.name
     @AppStorage(SidebarSettings.showsWorktrees) private var sidebarShowsWorktrees = SidebarSettings.showsWorktreesByDefault
@@ -50,11 +49,9 @@ public struct RepositoryCommands: Commands {
     /// The shortcut for grouping the sidebar's repositories by organization,
     /// which hid the rail of organizations before the groups replaced it.
     static let groupByOrganizationShortcut = KeyboardShortcut("o", modifiers: [.control, .command])
-    /// The shortcut for hiding the refs panel, which is what macOS gives an
-    /// inspector.
-    static let refsPanelShortcut = KeyboardShortcut("i", modifiers: [.control, .command])
-    /// The shortcut for going to the refs panel's filter.
-    static let filterRefsShortcut = KeyboardShortcut("f", modifiers: [.option, .command])
+    /// The shortcut for the refs card, which lists branches, tags and stashes
+    /// under a field that looks for one (decision 176).
+    static let goToRefShortcut = KeyboardShortcut("f", modifiers: [.option, .command])
     /// The shortcut for going to the filter for a commit's files, which the
     /// commit panel shows too.
     static let filterFilesShortcut = KeyboardShortcut("f", modifiers: [.shift, .command])
@@ -70,8 +67,8 @@ public struct RepositoryCommands: Commands {
     static let replayHistoryShortcut = KeyboardShortcut("r", modifiers: [.control, .command])
 
     /// The shortcuts for the worktree on screen. New Worktree… pairs with New
-    /// Branch's Shift-Command-B, and opens its popover on the worktree's row in
-    /// the sidebar (decision 82). Show in Finder is VS Code's key for it, and
+    /// Branch's Shift-Command-B, and opens its card under the repository's name
+    /// (decision 176). Show in Finder is VS Code's key for it, and
     /// Open in Terminal is GitHub Desktop's.
     static let newWorktreeShortcut = KeyboardShortcut("b", modifiers: [.shift, .option, .command])
     static let showInFinderShortcut = KeyboardShortcut("r", modifiers: [.option, .command])
@@ -88,8 +85,8 @@ public struct RepositoryCommands: Commands {
         (0..<9).contains(index) ? KeyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command) : nil
     }
 
-    /// Control-Tab and Control-Shift-Tab show the next and the previous tab,
-    /// as they do in a browser (decision 95).
+    /// Control-Tab and Control-Shift-Tab show the next and the previous
+    /// worktree, as they do a browser's tabs (decision 95).
     static let nextWorktreeShortcut = KeyboardShortcut(.tab, modifiers: .control)
     static let previousWorktreeShortcut = KeyboardShortcut(.tab, modifiers: [.control, .shift])
 
@@ -200,17 +197,11 @@ public struct RepositoryCommands: Commands {
                 }
             }
             Toggle("Show Worktrees in Sidebar", isOn: $sidebarShowsWorktrees)
-            Button(refsPanelVisibility?.commandTitle ?? "Hide Refs") {
-                refsPanelVisibility?.isWanted.wrappedValue.toggle()
+            Button(repository?.isJJWorkspace == true ? "Go to Bookmark or Tag…" : "Go to Branch, Tag or Stash…") {
+                repository?.openRefs()
             }
-            .keyboardShortcut(Self.refsPanelShortcut)
-            .disabled(refsPanelVisibility?.fits != true)
-            Button("Filter Refs") {
-                refsPanelVisibility?.isWanted.wrappedValue = true
-                repository?.refs.showFilter()
-            }
-            .keyboardShortcut(Self.filterRefsShortcut)
-            .disabled(repository == nil || refsPanelVisibility?.fits != true)
+            .keyboardShortcut(Self.goToRefShortcut)
+            .disabled(repository == nil)
             Picker("Sort Refs", selection: $refsSort) {
                 ForEach(RefsModel.Sort.allCases, id: \.self) { sort in
                     Text(sort.title).tag(sort)
@@ -233,8 +224,8 @@ public struct RepositoryCommands: Commands {
             Divider()
         }
         CommandGroup(before: .toolbar) {
-            // The worktrees of the window's repository, in the order of their
-            // tabs, with a checkmark on the one on screen.
+            // The worktrees of the window's repository, in the order git
+            // lists them, with a checkmark on the one on screen.
             // A repository jj shares calls its worktrees workspaces (decision 143).
             let worktree = repository?.isJJRepository == true ? "Workspace" : "Worktree"
             Menu("Show \(worktree)") {
@@ -333,10 +324,7 @@ public struct RepositoryCommands: Commands {
             if let branch = repository?.branch {
                 BranchMenuItems(
                     branch: branch,
-                    switchBranch: refsPanelVisibility?.fits == true ? {
-                        refsPanelVisibility?.isWanted.wrappedValue = true
-                        repository?.refs.showFilter()
-                    } : nil,
+                    switchBranch: repository?.openRefs,
                     isInMenuBar: true,
                     newWorktree: worktreeCommands?.newWorktree
                 )
@@ -363,7 +351,7 @@ public struct RepositoryCommands: Commands {
                     .disabled(true)
             }
             Divider()
-            // It names the branch it compares with, as the refs panel's button
+            // It names the branch it compares with, as the refs card's button
             // does. A jj workspace is never on a branch, so it has none to
             // review (decision 143).
             let base = repository?.currentReviewBase

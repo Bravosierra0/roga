@@ -10,11 +10,9 @@ import ThemeUI
 enum Palette {
     static let surface = gray(light: 1.0, dark: 0.135)
     static let separator = gray(light: 0.885, dark: 0.225)
-    /// The band along the top of the window, under the worktrees' tabs and the
-    /// refs panel's commands. It's the gray of the Claude app's strip of tabs
-    /// in the light theme, close to the sidebar's, so that the white tab the
-    /// window shows stands out from it and the sidebar and the band frame the
-    /// window's content. In the dark it's as close to the sidebar's gray, which
+    /// The band along the top of the window. It's the gray of the Claude app's
+    /// strip of tabs in the light theme, close to the sidebar's, so that the
+    /// sidebar and the band frame the window's content. In the dark it's as close to the sidebar's gray, which
     /// is a step lighter than the content there.
     static let titleRow = gray(light: 0.96, dark: 0.155)
     /// Behind the sidebar, a shade darker than the panels in the light theme
@@ -277,28 +275,23 @@ struct PanelColumns<Leading: View, Trailing: View>: View {
     }
 }
 
-/// The main content, and a panel beside it that shows and hides, with a thin
+/// The main content, and a panel before it that shows and hides, with a thin
 /// line between them that drags to resize the panel. The panel gets narrower
 /// as the window does, to leave the main content its minimum, and goes back to
-/// its width when there's room. The refs panel is one on the trailing side,
-/// and the sidebar one on the leading side (decision 170).
+/// its width when there's room. The sidebar is one (decision 170).
+///
+/// The panel stays in the window while it's hidden, closed to no width, rather
+/// than going, so that what the sidebar is in the middle of, such as deleting a
+/// worktree and the dialog that says how it went, carries on, as it did in
+/// macOS's own split view. A hidden panel takes no clicks, keys or VoiceOver.
 struct SidePanelColumns<Main: View, Side: View>: View {
     let isShown: Bool
     @Binding var width: Double
     let minimumWidth: Double
     let maximumWidth: Double
     let minimumMainWidth: Double
-    /// Which side of the main content the panel is on.
-    var edge = HorizontalEdge.trailing
-    /// Whether the panel stays in the window while it's hidden, closed to no
-    /// width, rather than going. The sidebar does, so that what it's in the
-    /// middle of, such as deleting a worktree and the dialog that says how it
-    /// went, carries on, as it did in macOS's own split view. A hidden panel
-    /// takes no clicks, keys or VoiceOver.
-    var keepsHiddenPanel = false
     @ViewBuilder var main: Main
-    /// The panel, given how wide it is.
-    @ViewBuilder var side: (Double) -> Side
+    @ViewBuilder var side: Side
     /// The panel's width when the current drag started.
     @State private var widthAtStart: Double?
     /// The panel's width during a drag, which is saved once the drag ends. The
@@ -311,42 +304,32 @@ struct SidePanelColumns<Main: View, Side: View>: View {
             let widest = max(minimumWidth, min(maximumWidth, geometry.size.width - minimumMainWidth - 1))
             let shownWidth = min(max(draggedWidth ?? width, minimumWidth), widest)
             HStack(spacing: 0) {
-                if edge == .leading {
-                    panel(width: shownWidth)
-                    if isShown { divider(shownWidth: shownWidth, widest: widest) }
-                }
+                panel(width: shownWidth)
+                if isShown { divider(shownWidth: shownWidth, widest: widest) }
                 main
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if edge == .trailing {
-                    if isShown { divider(shownWidth: shownWidth, widest: widest) }
-                    panel(width: shownWidth)
-                }
             }
         }
     }
 
-    /// The panel, which is the same view whether it shows or not, so that one
-    /// kept while hidden keeps what it holds. Hidden, it has no width and
-    /// hangs off the window's edge, out of sight.
-    @ViewBuilder private func panel(width shownWidth: Double) -> some View {
-        if isShown || keepsHiddenPanel {
-            side(shownWidth)
-                .frame(width: shownWidth)
-                .frame(width: isShown ? shownWidth : 0, alignment: edge == .leading ? .trailing : .leading)
-                .opacity(isShown ? 1 : 0)
-                .allowsHitTesting(isShown)
-                .disabled(!isShown)
-                .accessibilityHidden(!isShown)
-        }
+    /// The panel, which is the same view whether it shows or not, so that it
+    /// keeps what it holds. Hidden, it has no width and hangs off the window's
+    /// edge, out of sight.
+    private func panel(width shownWidth: Double) -> some View {
+        side
+            .frame(width: shownWidth)
+            .frame(width: isShown ? shownWidth : 0, alignment: .trailing)
+            .opacity(isShown ? 1 : 0)
+            .allowsHitTesting(isShown)
+            .disabled(!isShown)
+            .accessibilityHidden(!isShown)
     }
 
     private func divider(shownWidth: Double, widest: Double) -> some View {
         PanelDivider(axis: .horizontal) { moved in
             let start = widthAtStart ?? shownWidth
             widthAtStart = start
-            // A panel on the trailing side gets wider as the line moves left.
-            let dragged = edge == .leading ? start + moved : start - moved
-            draggedWidth = min(max(dragged, minimumWidth), widest)
+            draggedWidth = min(max(start + moved, minimumWidth), widest)
         } ended: {
             widthAtStart = nil
             if let draggedWidth { width = draggedWidth }
@@ -548,7 +531,7 @@ struct Chevron: View {
 }
 
 /// Words or an icon on a heading in a list, the lists of uncommitted files' or
-/// the refs panel's sections', with nothing around them until the pointer is
+/// the refs card's sections', with nothing around them until the pointer is
 /// over them, when they get a rounded gray fill. That way the buttons weigh no
 /// more than the heading's title, in words or as icons.
 struct HeadingButtonStyle: ButtonStyle {

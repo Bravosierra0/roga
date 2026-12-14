@@ -132,7 +132,7 @@ enum SubmoduleLoader {
         }
     }
 
-    // MARK: The refs panel's section
+    // MARK: The refs card's section
 
     /// Lists a worktree's submodules, from A to Z by path, each with the commit
     /// the worktree records for it, the commit that's checked out and where

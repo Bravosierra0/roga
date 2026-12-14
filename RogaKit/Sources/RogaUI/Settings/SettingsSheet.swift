@@ -264,7 +264,7 @@ enum SettingsItem: CaseIterable {
         case .fileLayout:
             "How the commit and changes panels list files. Also in the View menu."
         case .refsSort:
-            "How the refs panel orders branches. Also in its sort menu and the View menu."
+            "How the branch list is sorted. Also in its More menu and the View menu."
         case .foldsDescriptions:
             "Show only a commit's subject until you click to expand its description."
         case .defaultAgent:
@@ -391,7 +391,7 @@ struct SettingsSheet: View {
     @AppStorage(UserDefaults.animatesHouseKey) private var animatesHouse = true
     @AppStorage(UserDefaults.houseAnimationSpeedKey) private var speed = 1.0
     @AppStorage(FileListSettings.layout) private var fileLayout = FileLayout.list
-    @AppStorage(RefsPanelSettings.sort) private var refsSort = RefsModel.Sort.name
+    @AppStorage(RefsCardSettings.sort) private var refsSort = RefsModel.Sort.name
     @AppStorage(CommitPanelSettings.collapsesBody) private var collapsesBody = false
     @AppStorage(UserDefaults.fetchesByItselfKey) private var fetchesByItself = true
     @AppStorage(UserDefaults.keepsCommitGraphCurrentKey) private var keepsCommitGraphCurrent = true

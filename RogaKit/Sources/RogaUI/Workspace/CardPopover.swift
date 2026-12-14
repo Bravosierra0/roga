@@ -25,7 +25,7 @@ extension View {
     ///     it gets them back as it closes.
     ///   - opensOnPress: Whether the view opens and closes the card itself
     ///     with `opensOnPress`, as a button does. A press on a view that
-    ///     doesn't, such as a tab whose menu opened the card, closes it.
+    ///     doesn't, such as a name whose menu opened the card, closes it.
     func cardPopover<Content: View>(
         isPresented: Binding<Bool>,
         placement: CardPlacement = .below,
@@ -52,8 +52,7 @@ enum CardPlacement {
     /// view stays in sight. It slides in from the view's side.
     case trailing
     /// Beside the view's leading edge, lined up with its top, or after it when
-    /// there's no room before it, as for a row in the refs panel, at the
-    /// window's right.
+    /// there's no room before it, as for something at the window's right.
     case leading
 }
 
@@ -80,6 +79,10 @@ extension EnvironmentValues {
 /// do for a card. Off a card it does nothing.
 struct DismissCardAction {
     fileprivate let close: () -> Void
+    /// Where the card hangs from, and the side of it the card is on, for
+    /// something the card opens as it goes to hang there instead. Nil off a
+    /// card.
+    fileprivate(set) var place: () -> MenuAnchor.Place? = { nil }
 
     func callAsFunction() {
         close()
@@ -89,6 +92,10 @@ struct DismissCardAction {
 extension EnvironmentValues {
     /// Closes the card the view is on (`cardPopover`).
     @Entry var dismissCard = DismissCardAction(close: {})
+    /// How tall the card the view is on can be without leaving its window, for
+    /// one with a list that can be as tall as there's room for. The title row
+    /// stays in sight.
+    @Entry var cardRoom: CGFloat = 600
 }
 
 /// How the card looks and moves.
@@ -170,8 +177,9 @@ private struct CardPopoverAnchor<Content: View>: NSViewRepresentable {
     }
 }
 
-/// A card at the place a menu opened from, such as a row in history or in the
-/// refs panel, as `AnchoredPopover` shows a popover there (decision 83). It
+/// A card at the place a menu opened from, such as a row in history, or
+/// where the refs card was when one of its menus ran something, as
+/// `AnchoredPopover` shows a popover there (decision 83). It
 /// goes on the side the place says, or the side that faces the middle of the
 /// window, and under a row in history. A press on the row closes it.
 struct AnchoredCard<Content: View>: NSViewRepresentable {
@@ -210,9 +218,12 @@ struct AnchoredCard<Content: View>: NSViewRepresentable {
     /// The side a place asks for, as a card's placement. Above or below a
     /// row, which history asks for, is under it, or over it without room.
     static func placement(at place: MenuAnchor.Place) -> CardPlacement {
-        switch place.edge ?? place.edgeTowardMiddle {
+        let top: NSRectEdge = place.view?.isFlipped == true ? .minY : .maxY
+        return switch place.edge ?? place.edgeTowardMiddle {
         case .maxX: .trailing
         case .minX: .leading
+        // Where another card was that hung over its view.
+        case top: .above
         default: .below
         }
     }
@@ -240,6 +251,8 @@ final class CardPopoverController<Content: View>: NSObject {
     private weak var anchor: NSView?
     /// What the card hangs from, in `anchor`'s coordinates.
     private var anchorRect = NSRect.zero
+    /// How tall the card can be inside its window.
+    private var room: CGFloat = 600
     /// Whether the card is over what it hangs from, so that it grows and
     /// shrinks from its bottom.
     private var isOverAnchor = false
@@ -253,8 +266,7 @@ final class CardPopoverController<Content: View>: NSObject {
 
     /// Whether the view saying the card is open should open it. Just after the
     /// card closed itself, as on Escape, SwiftUI can update the view once more
-    /// with what it said before, as it did for the button after the worktree
-    /// tabs, which would open the card again a moment after it went. So until
+    /// with what it said before, which would open the card again a moment after it went. So until
     /// the view says the card is closed, or for a second at most, it stays
     /// closed.
     func opens(_ isPresented: Bool) -> Bool {
@@ -291,9 +303,14 @@ final class CardPopoverController<Content: View>: NSObject {
         // In its window before it's measured, which is when its views
         // appear, so that a field that asks for the focus as it appears has
         // a window to take it in.
+        let box = Self.box(of: rect, in: anchor, window)
+        room = switch placement {
+        case .above: window.frame.maxY - TitleBar.height - box.maxY - CardPopoverMetrics.gap
+        case .below: box.minY - window.frame.minY - CardPopoverMetrics.gap - CardPopoverMetrics.screenMargin
+        case .trailing, .leading: box.maxY - window.frame.minY - CardPopoverMetrics.screenMargin
+        }
         let host = CardPopoverHostingView(rootView: card(content))
         panel.contentView = host
-        let box = Self.box(of: rect, in: anchor, window)
         let frame = Self.frame(of: host.fittingSize, placement: placement, from: box, in: window)
         isOverAnchor = (placement == .below || placement == .above) && frame.midY > box.midY
         self.panel = panel
@@ -366,11 +383,24 @@ final class CardPopoverController<Content: View>: NSObject {
     }
 
     private func card(_ content: Content) -> CardPopoverCard<Content> {
-        CardPopoverCard(content: content) { [weak self] size in
+        CardPopoverCard(content: content, room: room) { [weak self] size in
             self?.resize(to: size)
         } dismiss: { [weak self] in
             self?.dismiss()
+        } place: { [weak self] in
+            self?.place
         }
+    }
+
+    private var place: MenuAnchor.Place? {
+        guard let anchor else { return nil }
+        let edge: NSRectEdge = switch placement {
+        case .above: anchor.isFlipped ? .minY : .maxY
+        case .below: anchor.isFlipped ? .maxY : .minY
+        case .trailing: .maxX
+        case .leading: .minX
+        }
+        return MenuAnchor.Place(view: anchor, rect: anchorRect, edge: edge)
     }
 
     /// Keeps the card's edge toward the view where it is as its content grows
@@ -548,13 +578,16 @@ private final class CardPopoverHostingView<Content: View>: NSHostingView<CardPop
 /// be as the content changes.
 struct CardPopoverCard<Content: View>: View {
     let content: Content
+    let room: CGFloat
     let sized: (CGSize) -> Void
     let dismiss: () -> Void
+    let place: () -> MenuAnchor.Place?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: CardPopoverMetrics.cornerRadius, style: .continuous)
         content
-            .environment(\.dismissCard, DismissCardAction(close: dismiss))
+            .environment(\.dismissCard, DismissCardAction(close: dismiss, place: place))
+            .environment(\.cardRoom, room)
             .background(CardPopoverMetrics.fill)
             .clipShape(shape)
             .overlay {

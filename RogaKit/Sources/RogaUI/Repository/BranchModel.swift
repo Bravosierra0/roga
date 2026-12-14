@@ -290,13 +290,13 @@ final class BranchModel {
         enum Kind: Equatable {
             /// The branches on one commit, from history's Delete….
             case onCommit
-            /// The merged branches that the button on the refs panel's Branches
+            /// The merged branches that the button on the refs card's Branches
             /// heading deletes, with the main branch's short name.
             case merged(into: String)
-            /// The local branches in a folder of the refs panel, from the folder's
+            /// The local branches in a folder of the refs card, from the folder's
             /// menu, with the folder's path, as in `tm/`.
             case folder(String)
-            /// The local branches picked in the refs panel with Command or Shift.
+            /// The local branches picked in the refs card with Command or Shift.
             case picked
         }
 
@@ -308,7 +308,7 @@ final class BranchModel {
         var commits: [ListedCommit]
         var kind: Kind
 
-        /// A folder's branches and the ones picked in the refs panel all start on,
+        /// A folder's branches and the ones picked in the refs card all start on,
         /// since someone asked for those by name. Otherwise it starts with every
         /// local branch going and every remote branch staying, unless those local
         /// branches are all there is and would take commits with them. There's no
@@ -498,7 +498,7 @@ final class BranchModel {
     var newTagStart: NewRefStart?
     /// Where the popover for a new branch or tag hangs when it was asked for from
     /// a row's menu, such as Create in history or New branch from stash… in the
-    /// refs panel, or nil to hang from the New Branch button (decision 83).
+    /// refs card, or nil to hang from the New Branch button (decision 83).
     var newRefPlace: MenuAnchor.Place?
     /// The branch that the popover for renaming is for, while it shows.
     var renameStart: RenameStart?
@@ -1396,7 +1396,7 @@ final class BranchModel {
     }
 
     /// Asks which of the branches merged into the main branch should go, from the
-    /// button on the refs panel's Branches heading (decision 119). They're on
+    /// button on the refs card's Branches heading (decision 119). They're on
     /// different commits, so each is taken wherever it is now. Their commits are all
     /// in the main branch, so nothing should be lost, and every switch starts on.
     ///
@@ -1408,7 +1408,7 @@ final class BranchModel {
     }
 
     /// Asks about deleting some local branches at once, from a folder's menu in
-    /// the refs panel or the branches picked there with Command or Shift
+    /// the refs card or the branches picked there with Command or Shift
     /// (decision 121). The dialog has a switch for each, all on. They're on
     /// different commits, so each is taken wherever it is now, and the dialog
     /// says which commits only they have.
@@ -1587,7 +1587,7 @@ final class BranchModel {
     }
 
     /// Shows the popover for renaming a local branch, from its menu in history
-    /// or the refs panel.
+    /// or the refs card.
     ///
     /// - Parameters:
     ///   - branch: The branch's full name.
@@ -1633,7 +1633,7 @@ final class BranchModel {
         } catch {
             return (error as? GitError)?.message ?? String(describing: error)
         }
-        // The sidebar and the tab show the branch's name.
+        // The sidebar and the worktree's row in history show the branch's name.
         await reportBranchChange()
         lookAgain()
         let back = BranchRename(branch: rename.name, name: rename.branch)
@@ -2038,7 +2038,7 @@ final class BranchModel {
     }
 
     /// Rebases the branch onto the main branch on the remote, after the
-    /// dialog that says what it comes to, as the refs panel's menu does.
+    /// dialog that says what it comes to, as the refs card's menu does.
     func rebaseOntoMain() {
         guard let base = mainDistance?.base else { return }
         askToIntegrate(.rebase, ref: base)

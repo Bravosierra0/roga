@@ -24,15 +24,13 @@ struct GraphComposer: View {
     let worktree: Worktree
     let monitor: AgentMonitor
     let list: RepositoryList
-    /// The repository's name, for the branch's popover.
+    /// The repository's name, for what the refs card says about the checkout.
     let repositoryName: String
     /// The repository's folder name, which picks the daily animation of an
     /// agent's mark (decision 171).
     let folderName: String
-    /// Goes to the refs panel's filter, or nil when the refs panel doesn't fit.
-    let switchBranch: (() -> Void)?
-    /// Takes the worktree's lock off, from the branch's popover.
-    let unlock: () -> Void
+    /// What's done with the repository's worktrees, from the refs card.
+    let actions: WorktreeActions
     /// Shows one of the repository's worktrees in the window.
     let showWorktree: (String, ObjectID?) -> Void
     /// Whether the strip shows what agents are doing, as the branch's row does.
@@ -77,7 +75,7 @@ struct GraphComposer: View {
     }
 
     var body: some View {
-        BranchActivity(branch: model.branch, switchBranch: switchBranch) { words, counts, speaks in
+        BranchActivity(branch: model.branch, switchBranch: model.openRefs) { words, counts, speaks in
             composer(words: words, counts: counts, rogaIsSpeaking: speaks)
         }
         .environment(\.branchCardPlacement, .above)
@@ -177,9 +175,9 @@ struct GraphComposer: View {
                 Spacer(minLength: 0)
             } else {
                 BranchControl(
-                    branch: model.branch, worktree: worktree, repositoryName: repositoryName,
-                    switchBranch: switchBranch, unlock: unlock, jj: model.jjBranchLine,
-                    upstreamShown: line == nil && !saysCount ? .wholeOrNot : .hidden, offersNewBranch: true
+                    model: model, worktree: worktree, repositoryName: repositoryName, folderName: folderName,
+                    actions: actions, showWorktree: showWorktree,
+                    upstreamShown: line == nil && !saysCount ? .wholeOrNot : .hidden
                 )
                 .background {
                     Color.clear.modifier(NewRefPopovers(branch: model.branch, worktree: worktree, showWorktree: showWorktree, opensOnPress: false))

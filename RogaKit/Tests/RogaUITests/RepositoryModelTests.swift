@@ -218,7 +218,7 @@ struct RepositoryModelTests {
         #expect(model.selectedRow == (try row(of: local, in: model)))
     }
 
-    @Test func checksOutARefsPanelRowByItsName() async throws {
+    @Test func checksOutARefsCardRowByItsName() async throws {
         let (model, repository) = try await modelOfACopy()
         try await runGit("branch", "--no-track", "local", "main~1", in: repository)
         await model.load()
@@ -235,7 +235,7 @@ struct RepositoryModelTests {
         #expect(model.checkoutFailure == nil)
     }
 
-    @Test func namesTheBranchOfARefsPanelRowWhenItsCheckoutFails() async throws {
+    @Test func namesTheBranchOfARefsCardRowWhenItsCheckoutFails() async throws {
         let (model, repository) = try await modelOfACopy()
         try await runGit("switch", "--quiet", "--create", "changed", in: repository)
         try write("Changed\n", to: "README.md", in: repository)
@@ -251,7 +251,7 @@ struct RepositoryModelTests {
         #expect(model.headDescription == "main")
     }
 
-    @Test func goesToTheCommitOfARefsPanelRowForARemotesCopyOfTheCurrentBranch() async throws {
+    @Test func goesToTheCommitOfARefsCardRowForARemotesCopyOfTheCurrentBranch() async throws {
         let (model, repository) = try await modelOfACopy()
         try await runGit("reset", "--quiet", "--hard", "main~1", in: repository)
         await model.load()
@@ -264,7 +264,7 @@ struct RepositoryModelTests {
         #expect(try await runGit("rev-parse", "main", in: repository) == upstream)
     }
 
-    @Test func showsTheWorktreeThatHasARefsPanelRowsBranch() async throws {
+    @Test func showsTheWorktreeThatHasARefsCardRowsBranch() async throws {
         let (model, repository) = try await modelOfACopy()
         let other = try makeTemporaryFolder() + "/other"
         try await runGit("worktree", "add", "--quiet", "-b", "elsewhere", other, in: repository)
@@ -1228,7 +1228,7 @@ struct RowBadgeTests {
     }
 
     /// Another remote's branch of a branch's name joins its badge wherever
-    /// the upstream is, as it's on the branch's row in the refs panel
+    /// the upstream is, as it's on the branch's row in the refs card
     /// (decision 135).
     @Test func anotherRemotesBranchJoinsABranchWhoseUpstreamIsElsewhere() {
         let badges = RepositoryModel.badges(
@@ -1282,7 +1282,7 @@ struct RowBadgeTests {
     }
 
     /// The remotes' branches of one name that no branch's badge takes share a
-    /// badge, as they share a row in the refs panel (decision 135).
+    /// badge, as they share a row in the refs card (decision 135).
     @Test func theRemotesBranchesOfOneNameShareABadgeOfTheirOwn() {
         let onlyOnRemotes = RepositoryModel.badges(for: [
             ref("refs/remotes/backup/release/2.2"),

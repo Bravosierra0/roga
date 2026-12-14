@@ -4,26 +4,41 @@ import IconUI
 import MenuUI
 import SwiftUI
 
-/// The panel on the right of the window, which lists the repository's branches,
-/// remotes, tags and stashes, and the worktree's submodules (docs/main-window/refs-panel.md).
-/// Clicking a ref selects its commit in history, and double-clicking a branch
-/// checks it out, as double-clicking its badge there does. Command-click and
-/// Shift-click pick several local branches, which their menu deletes together,
-/// and a folder of local branches has a menu that deletes the branches in it
-/// (decision 121).
+/// The card that the branch's name opens, which lists the repository's
+/// worktrees, branches, stashes and tags, and the worktree's submodules
+/// (decision 176, docs/main-window/refs-card.md). The field at its top narrows
+/// all of them at once. At its foot is how far the branch is from the main
+/// branch, which opens what else there is to know about the checkout, and what
+/// makes a branch or a worktree.
+///
+/// Clicking a worktree shows it, as clicking its row in history does. Clicking a
+/// ref selects its commit in history and leaves the card open, so that the next
+/// one is a click away, and double-clicking a branch checks it out, as
+/// double-clicking its badge in history does. Command-click and Shift-click pick
+/// several local branches, which their menu deletes together, and a folder of
+/// local branches has a menu that deletes the branches in it (decision 121).
+/// A command that a row's menu runs takes the card away first, since what
+/// it opens goes where the card was.
 ///
 /// It draws its own rows rather than using a `List`, for the same reason as the
-/// sidebar: its rows swap their label for commands on hover. So it handles the
-/// arrow keys itself.
-struct RefsPanel: View {
+/// sidebar: its rows have marks and clouds of their own. So it handles the arrow
+/// keys itself.
+struct RefsCard: View {
     let model: RepositoryModel
-    /// Whether the panel shows, for the button at the end of its row and Hide
-    /// refs in its menu.
-    let visibility: RefsPanelVisibility
+    let worktree: Worktree
+    let repositoryName: String
+    /// The repository's folder name, which picks the daily animation of an
+    /// agent's mark (decision 171).
+    let folderName: String
+    /// What's done with the repository's worktrees, or nil before the window
+    /// knows them.
+    let actions: WorktreeActions?
     /// Shows one of the repository's worktrees in the window, by its folder,
-    /// with a commit selected in it.
+    /// with a commit selected in it, or with nil, its uncommitted changes.
     let showWorktree: (String, ObjectID?) -> Void
-    @AppStorage(RefsPanelSettings.sort) private var sort = RefsModel.Sort.name
+    @AppStorage(RefsCardSettings.sort) private var sort = RefsModel.Sort.name
+    /// The terminal that a worktree's menu names.
+    @AppStorage(TerminalApp.key) private var terminal = TerminalApp.terminal
     /// The sections that are collapsed, separated by commas. It's one setting
     /// for every repository, like the sizes of the panels.
     @AppStorage("collapsedRefSections") private var collapsedSections = ""
@@ -34,62 +49,239 @@ struct RefsPanel: View {
     /// open or closed everywhere.
     @AppStorage("collapsedRefFolders") private var collapsedFolders = ""
     @FocusState private var isListFocused: Bool
-    /// Opens the panel's menu for VoiceOver's press.
+    @FocusState private var isFieldFocused: Bool
+    /// Opens the card's menus for VoiceOver's press.
     @State private var menuOpener = RefMenuOpener()
+    @State private var remotesOpener = RefMenuOpener()
+    /// Whether it shows what there is to know about the checkout in place of
+    /// the lists.
+    @State private var showsCheckout = false
+    /// The tallest the lists have been since the card opened, as far as the
+    /// card has room for them. The card keeps that height as the field narrows
+    /// them, so that the field doesn't move under what's being typed.
+    @State private var listHeight: CGFloat = 200
+    @Environment(\.cardRoom) private var room
+    @Environment(\.dismissCard) private var dismissCard
+
+    /// As wide as the graph it opens over in a window of 1280 points.
+    static let width: CGFloat = 476
+    private static let fieldHeight: CGFloat = 44
+    private static let checkoutHeight: CGFloat = 36
+    private static let footHeight: CGFloat = 42
+    /// How tall it gets, however tall the window is.
+    private static let tallest: CGFloat = 660
 
     private var refs: RefsModel { model.refs }
 
+    /// The most room the lists can take.
+    private var listRoom: CGFloat {
+        let around = Self.fieldHeight + Self.footHeight + (showsCheckoutRow ? Self.checkoutHeight + 1 : 0) + 2
+        return max(120, min(room, Self.tallest) - around)
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            RefsPanelHeader { commands }
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-            .task(id: model.refsChecks) {
-                await refs.load()
-            }
-            // The submodules are the worktree's, and change with its files as
-            // well as its refs, so they follow every look at it (decision 75).
-            // Another worktree in the window is another panel, which reads its own.
-            .onChange(of: model.worktreeLooks, initial: true) {
-                refs.readSubmodules(asOf: model.worktreeLooks)
-            }
-    }
-
-    /// The panel's commands. The field takes all the room that's left beside
-    /// them while it's open.
-    private var commands: some View {
-        @Bindable var refs = refs
-        return HStack(spacing: 4) {
-            if refs.isFilterShown {
-                PanelSearchField(
-                    prompt: "Filter",
-                    label: "Filter Refs",
-                    text: $refs.filter,
-                    wantsFocus: $refs.wantsFilterFocus,
-                    moveDown: {
-                        isListFocused = true
-                        step(by: 1)
-                    },
-                    submit: { _ in selectFirstRef() },
-                    close: closeFilter
+        Group {
+            if showsCheckout {
+                CheckoutPopover(
+                    branch: model.branch,
+                    worktree: worktree,
+                    repositoryName: repositoryName,
+                    jj: model.jjBranchLine,
+                    back: { showsCheckout = false },
+                    unlock: { actions?.unlock(worktree) },
+                    close: close
                 )
+            } else {
+                VStack(spacing: 0) {
+                    field
+                    line
+                    content
+                        .frame(height: min(listHeight, listRoom))
+                    line
+                    if showsCheckoutRow {
+                        CheckoutRow(branch: model.branch, worktree: worktree, jj: model.jjBranchLine) { showsCheckout = true }
+                            .frame(height: Self.checkoutHeight)
+                        line
+                    }
+                    foot
+                        .frame(height: Self.footHeight)
+                }
             }
-            Button(refs.isFilterShown ? "Close the Filter" : "Filter Refs", icon: .search) {
-                if refs.isFilterShown { closeFilter() } else { refs.showFilter() }
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.icon(isOn: refs.isFilterShown))
-            .help(refs.isFilterShown ? "Close the Filter" : "Filter Refs (\(RepositoryCommands.filterRefsShortcut.symbols))")
-            moreMenu
-            RefsPanelToggle(visibility: visibility)
+        }
+        .frame(width: Self.width)
+        .environment(\.isJJWorkspace, model.isJJWorkspace)
+        .task(id: model.refsChecks) {
+            await refs.load()
+        }
+        // The submodules are the worktree's, and change with its files as
+        // well as its refs, so they follow every look at it (decision 75).
+        .onChange(of: model.worktreeLooks, initial: true) {
+            refs.readSubmodules(asOf: model.worktreeLooks)
         }
     }
 
-    private func closeFilter() {
-        refs.closeFilter()
-        isListFocused = true
+    private var line: some View {
+        Rectangle()
+            .fill(CardPopoverMetrics.divider)
+            .frame(height: 1)
+            .accessibilityHidden(true)
     }
+
+    /// A bare repository has nothing checked out.
+    private var showsCheckoutRow: Bool { !worktree.isBare }
+
+    // MARK: The field
+
+    private var field: some View {
+        @Bindable var refs = refs
+        return HStack(spacing: 8) {
+            Icon.search.image
+                .font(.system(size: 14))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField(Self.prompt(isJJ: model.isJJWorkspace), text: $refs.filter)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .focused($isFieldFocused)
+                .onKeyPress(.downArrow) {
+                    isListFocused = true
+                    step(by: 1)
+                    return .handled
+                }
+                .onKeyPress(.return) {
+                    goToFirstRow()
+                    return .handled
+                }
+            if !refs.filter.isEmpty {
+                Button("Clear", icon: .x) {
+                    refs.filter = ""
+                    isFieldFocused = true
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.icon(size: 24))
+                .help("Clear")
+            }
+            moreMenu
+        }
+        .padding(.leading, 13)
+        .padding(.trailing, 8)
+        .frame(height: Self.fieldHeight)
+        // The field can't take the keyboard until it's in the card's window.
+        .task {
+            try? await Task.sleep(for: .milliseconds(30))
+            isFieldFocused = true
+        }
+    }
+
+    /// What the field asks for, and what opens the card says.
+    static func prompt(isJJ: Bool) -> String {
+        // jj has no stashes.
+        isJJ ? "Go to a bookmark or tag" : "Go to a branch, tag or stash"
+    }
+
+    // MARK: The foot
+
+    /// What makes a branch and a worktree, and the remotes, which have no rows
+    /// of their own.
+    private var foot: some View {
+        HStack(spacing: 2) {
+            if !model.isJJWorkspace, !worktree.isBare {
+                Button("New Branch…") { run { model.branch.startNewBranch() } }
+                    .disabled(model.branch.isBusy)
+            }
+            if let actions, let start = newWorktreeStart {
+                Button(actions.repository.makesJJWorkspaces ? "New Workspace…" : "New Worktree…") {
+                    run { actions.newWorktree(start, MenuAnchor.current) }
+                }
+            }
+            Spacer(minLength: 8)
+            remotesMenu
+        }
+        .buttonStyle(OutlinedButtonStyle(height: 28, isOutlined: false))
+        .font(.system(size: 13))
+        .padding(.horizontal, 6)
+    }
+
+    /// The worktree a new one starts from, which is the one on screen, or
+    /// nil for a bare repository, which has no files to start from.
+    private var newWorktreeStart: String? {
+        worktree.isBare || worktree.isPrunable ? nil : worktree.path
+    }
+
+    /// The button whose menu lists the remotes (decision 176).
+    private var remotesMenu: some View {
+        Button("Remotes…") {}
+            .overlay { RefMenuArea(entries: [], opensOnClick: true, opener: remotesOpener, entriesOnOpen: { remoteEntries }) }
+            .accessibilityAction { remotesOpener.open() }
+    }
+
+    /// The remotes, each opening what's done with it under its address, and
+    /// what adds another.
+    private var remoteEntries: [RefMenu.Entry] {
+        let remotes = if case .loaded(let details) = refs.content { details.remotes } else { [RemoteDetails]() }
+        return Self.remoteEntries(
+            remotes,
+            isBusy: model.branch.isBusy,
+            add: { [model] in run { model.branch.remoteDraft = BranchModel.RemoteDraft() } },
+            remove: { [model] remote in run { model.askToRemove(remote: remote) } }
+        )
+    }
+
+    static func remoteEntries(_ remotes: [RemoteDetails], isBusy: Bool, add: @escaping () -> Void, remove: @escaping (RemoteDetails) -> Void) -> [RefMenu.Entry] {
+        let rows = remotes.map { remote -> RefMenu.Entry in
+            guard let address = remote.address else {
+                // One that has branches left but isn't configured any more is
+                // something git can't remove.
+                return .submenu(RefMenu.Title(remote.name), value: "Configuration missing", isEnabled: false, entries: [])
+            }
+            return .submenu(RefMenu.Title(remote.name), entries: [
+                .header(RefMenu.Title(address)),
+                .command("Remove…", isDestructive: true, isEnabled: !isBusy) { remove(remote) },
+            ])
+        }
+        return rows + (rows.isEmpty ? [] : [.divider]) + [.command("Add remote…", action: add)]
+    }
+
+    // MARK: Going away
+
+    private func close() {
+        refs.closeCard()
+    }
+
+    /// Takes the card away and then does something. What it opens, such as a
+    /// popover for a name, hangs from what the card hung from, which a row in
+    /// the card can't be any more (decision 83).
+    private func run(_ action: @escaping () -> Void) {
+        let place = dismissCard.place()
+        close()
+        Task {
+            // Once the card's window has gone and given the keys back.
+            try? await Task.sleep(for: .milliseconds(60))
+            if let place, let view = place.view {
+                MenuAnchor.opened(in: view, at: place.rect, edge: place.edge)
+                MenuAnchor.closed()
+            }
+            action()
+        }
+    }
+
+    /// A menu whose commands take the card away first.
+    private func closing(_ entries: [RefMenu.Entry]) -> [RefMenu.Entry] {
+        entries.map { entry in
+            switch entry {
+            case let .command(title, isDestructive, isEnabled, shortcut, action):
+                .command(title, isDestructive: isDestructive, isEnabled: isEnabled, shortcut: shortcut) { run(action) }
+            case let .option(title, isChecked, action):
+                .option(title, isChecked: isChecked) { run(action) }
+            case let .submenu(title, value, isEnabled, entries):
+                .submenu(title, value: value, isEnabled: isEnabled, entries: closing(entries))
+            case .header, .choice, .divider:
+                entry
+            }
+        }
+    }
+
+    // MARK: The lists
 
     @ViewBuilder private var content: some View {
         switch refs.content {
@@ -99,13 +291,26 @@ struct RefsPanel: View {
             RefsNote(message)
                 .textSelection(.enabled)
         case .loaded:
-            if let details = refs.shown(sort: sort), let rows = refs.branchRows(sort: sort, collapsed: closedFolders) {
-                list(details, rows)
+            if let details = refs.shown(sort: sort), let rows = branchRows {
+                list(details, rows, worktrees: worktreeRows)
             }
         }
     }
 
-    private func list(_ details: RefDetails, _ rows: BranchRows) -> some View {
+    private var worktreeRows: [ListedWorktree] {
+        let details: RefDetails? = if case .loaded(let details) = refs.content { details } else { nil }
+        return RefsModel.worktreeRows(model.liveWorktrees.map { model.liveWorktree($0.path) ?? $0 }, in: details, filter: refs.filter)
+    }
+
+    private var listsWorktrees: Bool { model.liveWorktrees.count > 1 }
+
+    /// The branches' rows, without those that worktrees' rows stand for.
+    private var branchRows: BranchRows? {
+        let listed = listsWorktrees ? Set(model.liveWorktrees.compactMap(\.facts.worktree.branch)) : []
+        return refs.branchRows(sort: sort, collapsed: closedFolders, besides: listed)
+    }
+
+    private func list(_ details: RefDetails, _ rows: BranchRows, worktrees: [ListedWorktree]) -> some View {
         // jj has no stashes, and git's don't work in a jj workspace (decision
         // 141).
         var details = details
@@ -115,13 +320,18 @@ struct RefsPanel: View {
                 VStack(alignment: .leading, spacing: 0) {
                     let isFiltering = !refs.filter.isEmpty
                     let submodules = refs.shownSubmodules
-                    let first = firstSection(details, rows, submodules: submodules.count)
-                    if isFiltering, rows.localLines.isEmpty, rows.onlyOnRemotesCount == 0, details.isEmpty, submodules.isEmpty {
-                        Text("No refs match “\(refs.filter)”")
+                    let first = firstSection(details, rows, worktrees: worktrees.count, submodules: submodules.count)
+                    if isFiltering, first == nil {
+                        Text("Nothing matches “\(refs.filter)”")
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                             .padding(16)
                             .frame(maxWidth: .infinity)
+                    }
+                    section(.worktrees, count: worktrees.count, first: first) {
+                        ForEach(worktrees) { row in
+                            worktreeRow(row)
+                        }
                     }
                     section(.branches, count: rows.localLines.count, first: first, command: deleteMergedCommand) {
                         ForEach(rows.local) { row in
@@ -145,26 +355,14 @@ struct RefsPanel: View {
                             }
                         }
                     }
-                    section(.remotes, count: details.remotes.count, first: first, command: SectionCommand(title: "Add Remote…", icon: .plus, help: "Add a remote") {
-                        model.branch.remoteDraft = BranchModel.RemoteDraft()
-                    }) {
-                        ForEach(details.remotes, id: \.name) { remote in
-                            RefRemoteRow(
-                                name: remote.name,
-                                detail: remote.address ?? "Remote configuration missing",
-                                color: Palette.remote(refs.remoteOrder.slot(of: remote.name)).mark,
-                                menu: remoteMenu(remote)
-                            )
+                    section(.stashes, count: details.stashes.count, first: first) {
+                        ForEach(details.stashes, id: \.position) { stash in
+                            stashRow(stash)
                         }
                     }
                     section(.tags, count: details.tags.count, first: first) {
                         ForEach(details.tags, id: \.name) { tag in
                             tagRow(tag)
-                        }
-                    }
-                    section(.stashes, count: details.stashes.count, first: first) {
-                        ForEach(details.stashes, id: \.position) { stash in
-                            stashRow(stash)
                         }
                     }
                     section(.submodules, count: submodules.count, first: first) {
@@ -173,20 +371,14 @@ struct RefsPanel: View {
                         }
                     }
                 }
-                .padding(.bottom, 10)
+                .padding(.vertical, 4)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    let wanted = min(height, listRoom)
+                    if wanted > listHeight || refs.filter.isEmpty { listHeight = wanted }
+                }
             }
             .coordinateSpace(.named(RefSectionHeader.space))
-            // A scroll view reaches up under the title row, where the panel's
-            // commands are, and draws over the panel's header, which comes
-            // before it. So rows that went past a section's pinned header
-            // showed over the header's gray, behind the commands. They stop at
-            // the line instead.
             .clipped()
-            // Names the row that the pointer lights up while it's out of view.
-            // Each edge has its own, which takes no room until it shows, so
-            // that nothing lies over the rows to take the pointer from them.
-            .overlay(alignment: .top) { RefsPill(refs: refs, isBelow: false) }
-            .overlay(alignment: .bottom) { RefsPill(refs: refs, isBelow: true) }
             .focusable()
             .focused($isListFocused)
             .focusEffectDisabled()
@@ -194,16 +386,14 @@ struct RefsPanel: View {
                 step(by: press.key == .downArrow ? 1 : -1)
                 return .handled
             }
-            .onKeyPress(.escape) {
-                guard !refs.picked.isEmpty else { return .ignored }
-                refs.clearPicked()
+            .onKeyPress(.return) {
+                goToSelectedRow()
                 return .handled
             }
             .onChange(of: refs.selectionSteps) {
                 if let name = refs.selectedRef { scroller.scrollTo(name) }
             }
         }
-        .environment(\.isJJWorkspace, model.isJJWorkspace)
     }
 
     /// The button on the Branches heading that deletes the merged branches no
@@ -215,39 +405,90 @@ struct RefsPanel: View {
         guard !merged.isEmpty, let main = merged.first?.main?.other else { return nil }
         let words = merged.count == 1 ? "Delete 1 merged branch…" : "Delete \(merged.count.formatted()) merged branches…"
         return SectionCommand(title: "Delete Merged…", icon: .deleteBranch, help: words, isDestructive: true) {
-            isListFocused = true
-            model.branch.askToDelete(merged: merged.map(\.name), into: main)
+            run { model.branch.askToDelete(merged: merged.map(\.name), into: main) }
         }
     }
 
     /// The section at the top of the list, which needs no line above its
-    /// heading, because the panel's header ends in one.
-    private func firstSection(_ details: RefDetails, _ rows: BranchRows, submodules: Int) -> RefsModel.Section? {
+    /// heading, because the field ends in one, or nil when none shows.
+    private func firstSection(_ details: RefDetails, _ rows: BranchRows, worktrees: Int, submodules: Int) -> RefsModel.Section? {
         let counts: [RefsModel.Section: Int] = [
+            .worktrees: worktrees,
             .branches: rows.localLines.count,
             .onlyOnRemotes: rows.onlyOnRemotesCount,
-            .remotes: details.remotes.count,
-            .tags: details.tags.count,
             .stashes: details.stashes.count,
+            .tags: details.tags.count,
             .submodules: submodules,
         ]
-        return RefsModel.Section.allCases.first { $0.isShown(count: counts[$0] ?? 0, isFiltering: !refs.filter.isEmpty) }
+        return RefsModel.Section.allCases.first { $0.isShown(count: counts[$0] ?? 0, isFiltering: !refs.filter.isEmpty, besideWorktrees: listsWorktrees) }
     }
 
     /// A section, unless it has nothing to show and no reason to stay.
     @ViewBuilder private func section<Rows: View>(_ section: RefsModel.Section, count: Int, first: RefsModel.Section?, command: SectionCommand? = nil, @ViewBuilder rows: () -> Rows) -> some View {
-        if section.isShown(count: count, isFiltering: !refs.filter.isEmpty) {
+        if section.isShown(count: count, isFiltering: !refs.filter.isEmpty, besideWorktrees: listsWorktrees) {
             let isCollapsed = isCollapsed(section)
-            RefSection(section: section, count: count, isCollapsed: isCollapsed, isFirst: section == first, command: command, toggle: {
+            RefSection(section: section, count: count, besideWorktrees: listsWorktrees, isCollapsed: isCollapsed, isFirst: section == first, command: command, toggle: {
                 isListFocused = true
                 setCollapsed(!isCollapsed, section)
             }, rows: rows)
         }
     }
 
+    // MARK: Worktrees
+
+    /// A worktree, on one line: what its agent is doing, or what it's stuck on,
+    /// then its uncommitted files and how far its branch is from its upstream.
+    /// A click shows it, as a click on its row in history does. The one on
+    /// screen has its name filled, as its branch's badge is.
+    private func worktreeRow(_ row: ListedWorktree) -> some View {
+        let facts = row.worktree.facts
+        let isShown = row.id == model.worktree
+        let slot = row.line?.local.flatMap { refs.slot(of: $0) }
+        return WorktreeRefRow(
+            row: row,
+            isShown: isShown,
+            isSelected: refs.selectedRef == row.id,
+            slot: slot,
+            help: WorktreeMenu.help(for: facts, index: row.worktree.index),
+            menu: closing(worktreeMenu(row, isShown: isShown)),
+            animation: HouseWindowAnimation.forRepository(folderName, on: .now),
+            show: { go(to: row) }
+        ) {
+            if let line = row.line {
+                CopyClouds(line: line, order: refs.remoteOrder, select: selectCopy)
+            }
+        }
+        .id(row.id)
+    }
+
+    /// Shows a worktree, or for the one on screen, goes to its row in history.
+    private func go(to row: ListedWorktree) {
+        guard row.worktree.canShow else { return }
+        close()
+        if row.id != model.worktree {
+            showWorktree(row.id, nil)
+        } else if model.workingTreeRow != nil {
+            model.goToWorkingTreeRow()
+        } else if let head = row.worktree.facts.worktree.head {
+            model.select(commit: head)
+        }
+    }
+
+    /// What right-clicking a worktree offers: what its branch's row would, and
+    /// its own commands in a submenu, or those alone for one on no branch.
+    private func worktreeMenu(_ row: ListedWorktree, isShown: Bool) -> [RefMenu.Entry] {
+        let commands = actions.map { $0.menu(forWorktree: row.worktree.facts.worktree, terminal: terminal.installedOrTerminal) } ?? []
+        guard let line = row.line, let branch = line.local else { return commands }
+        let title: RefMenu.Title = row.worktree.facts.worktree.jjWorkspace == nil ? "Worktree" : "Workspace"
+        return branchMenu(branch, copies: line.copies, isCurrent: isShown, otherWorktree: isShown ? nil : row.id)
+            + (commands.isEmpty ? [] : [.divider, .submenu(title, entries: commands)])
+    }
+
+    // MARK: Branches
+
     /// A folder of branches, which opens and closes.
     private func folderRow(ref: String, name: String, count: Int, isCollapsed: Bool, depth: Int, menu: [RefMenu.Entry] = []) -> some View {
-        RefFolderRow(name: name, path: RefsModel.folderPath(ref), count: count, isCollapsed: isCollapsed, indent: RefIndent.of(depth), menu: menu) {
+        RefFolderRow(name: name, path: RefsModel.folderPath(ref), count: count, isCollapsed: isCollapsed, indent: RefIndent.of(depth), menu: closing(menu)) {
             isListFocused = true
             setCollapsed(!isCollapsed, folder: ref)
         }
@@ -255,7 +496,7 @@ struct RefsPanel: View {
     }
 
     /// What right-clicking a folder of local branches offers: deleting the
-    /// branches in it that the panel lists, which a filter narrows as it narrows
+    /// branches in it that the card lists, which a filter narrows as it narrows
     /// the folder (decision 121). A folder of branches only on remotes has no
     /// menu.
     private func folderMenu(_ ref: String, in rows: BranchRows, current: String?) -> [RefMenu.Entry] {
@@ -287,18 +528,17 @@ struct RefsPanel: View {
         let deletable = branches.filter { $0.name != current && $0.worktree == nil && $0.name != main }.count
         let title: RefMenu.Title = deletable == 1 ? "Delete 1 branch…" : "Delete \(deletable.formatted()) branches…"
         return .command(title, isDestructive: true, isEnabled: deletable > 0 && !model.branch.isBusy) {
-            isListFocused = true
             model.branch.askToDelete(branches: branches.map(\.name), as: kind)
         }
     }
 
     /// A local branch, on one line (decision 119). Its icon says where it's
-    /// checked out, with the icon of the tab of a worktree that has it, and
-    /// which remote it tracks, in that remote's color, or gray without an
-    /// upstream (decision 134). The branch checked out here has its name
-    /// filled in that color, as its badge in history is. What it says after
-    /// its name is in `BranchDetails.RowState`, then a cloud for each remote's
-    /// copy of it (decision 135), and the rest is in its tooltip.
+    /// checked out, with the icon of a worktree that has it, and which remote
+    /// it tracks, in that remote's color, or gray without an upstream (decision
+    /// 134). The branch checked out here has its name filled in that color, as
+    /// its badge in history is. What it says after its name is in
+    /// `BranchDetails.RowState`, then a cloud for each remote's copy of it
+    /// (decision 135), and the rest is in its tooltip.
     ///
     /// - Parameters:
     ///   - line: The branch with its remotes' copies.
@@ -316,12 +556,10 @@ struct RefsPanel: View {
             titleFill: isCurrent ? Palette.remote(slot).fill : nil,
             help: ([branch.shortName] + details).joined(separator: "\n"),
             accessibilityDetails: details.joined(separator: ", "),
-            menu: isPicked ? pickedMenu(in: lists) : branchMenu(branch, copies: line.copies, isCurrent: isCurrent, otherWorktree: otherWorktree),
+            menu: closing(isPicked ? pickedMenu(in: lists) : branchMenu(branch, copies: line.copies, isCurrent: isCurrent, otherWorktree: otherWorktree)),
             isSelected: (refs.picked.isEmpty ? isSelected(line) : isPicked) || model.reviewedBranch == branch.name,
             isDone: branch.isDone(isCurrent: isCurrent),
             indent: RefIndent.of(depth),
-            linking: RefRowLinking(refs: refs, name: branch.name),
-            hasCommands: otherWorktree != nil,
             action: { click(branch, in: lists) },
             // There's nothing to do for the current branch, as for its badge,
             // or in a jj workspace for a bookmark that can't have a new change
@@ -335,15 +573,6 @@ struct RefsPanel: View {
             HStack(spacing: 6) {
                 BranchRowState(state: branch.rowState(isCurrent: isCurrent))
                 CopyClouds(line: line, order: refs.remoteOrder, select: selectCopy)
-            }
-        } commands: {
-            // Reviewing a branch is in its menu, and Branch > Review Against main
-            // with Shift-Command-R for the one the worktree is on (decision 80).
-            if let otherWorktree {
-                Button { showWorktree(otherWorktree, branch.tip) } label: { Icon.worktree.image }
-                    .buttonStyle(.icon(size: 24))
-                    .help("Show Worktree")
-                    .accessibilityLabel("Show Worktree")
             }
         }
         .id(branch.name)
@@ -363,7 +592,7 @@ struct RefsPanel: View {
             ? details.branches.first { $0.name == refs.selectedRef && isSelected($0.name, $0.tip) }?.name
             : nil
         if modifiers.contains(.shift) {
-            let rows = refs.branchRows(sort: sort, collapsed: closedFolders)?.local.compactMap(\.branch?.name) ?? []
+            let rows = branchRows?.local.compactMap(\.branch?.name) ?? []
             refs.pick(through: branch.name, in: rows, selected: selected)
             model.select(commit: branch.tip)
         } else if refs.pick(toggling: branch.name, selected: selected) {
@@ -382,7 +611,6 @@ struct RefsPanel: View {
     }
 
     private func review(_ name: String) {
-        isListFocused = true
         model.review(branch: name)
     }
 
@@ -412,19 +640,6 @@ struct RefsPanel: View {
         }
     }
 
-    /// What right-clicking a remote offers. One that has branches left but isn't
-    /// configured any more is something git can't remove.
-    private func remoteMenu(_ remote: RemoteDetails) -> [RefMenu.Entry] {
-        var rows: [RefMenu.Entry] = [
-            .header(RefMenu.Title(remote.name)),
-            .command("Add remote…") { model.branch.remoteDraft = BranchModel.RemoteDraft() },
-        ]
-        if remote.address != nil {
-            rows += [.divider, .command("Remove…", isDestructive: true, isEnabled: !model.branch.isBusy) { model.askToRemove(remote: remote) }]
-        }
-        return rows
-    }
-
     /// A branch that only remotes have, on one line (decision 135): a dashed
     /// branch where a branch here has its icon, its name in gray, `merged` when
     /// it's merged on every remote that has it, and an outlined cloud for each
@@ -440,7 +655,7 @@ struct RefsPanel: View {
             title: title,
             help: ([line.shortName] + details).joined(separator: "\n"),
             accessibilityDetails: details.joined(separator: ", "),
-            menu: onlyOnRemotesMenu(line),
+            menu: closing(onlyOnRemotesMenu(line)),
             isSelected: isSelected(line),
             isDone: true,
             indent: RefIndent.of(depth),
@@ -453,7 +668,6 @@ struct RefsPanel: View {
                 BranchRowState(state: line.isMerged ? .merged : .quiet)
                 CopyClouds(line: line, order: refs.remoteOrder, select: selectCopy)
             }
-        } commands: {
         }
         .id(line.name)
     }
@@ -496,20 +710,20 @@ struct RefsPanel: View {
     /// opens, because that walks history.
     private func tagRow(_ tag: TagDetails) -> some View {
         let subject = tag.subject ?? "No commit to show"
+        let menu = tag.commit.map { model.menuEntries(forTag: tag.name, commit: $0, looksForHead: false, showWorktree: showWorktree) } ?? [
+            .header(RefMenu.Title(tag.shortName)),
+            .command("Copy name") { copy(tag.shortName) },
+        ]
         return RefRow(
             icon: .tag,
             title: tag.shortName,
             detail: subject,
             help: tag.shortName + "\n" + subject,
-            menu: tag.commit.map { model.menuEntries(forTag: tag.name, commit: $0, looksForHead: false, showWorktree: showWorktree) } ?? [
-                .header(RefMenu.Title(tag.shortName)),
-                .command("Copy name") { copy(tag.shortName) },
-            ],
-            menuOnOpen: tag.commit.map { commit in { model.menuEntries(forTag: tag.name, commit: commit, showWorktree: showWorktree) } },
+            menu: closing(menu),
+            menuOnOpen: tag.commit.map { commit in { closing(model.menuEntries(forTag: tag.name, commit: commit, showWorktree: showWorktree)) } },
             isSelected: tag.commit.map { isSelected(tag.name, $0) } ?? false,
             action: tag.commit.map { commit in { select(tag.name, commit) } }
         ) {
-        } commands: {
         }
         .id(tag.name)
     }
@@ -522,14 +736,13 @@ struct RefsPanel: View {
             icon: .stash,
             title: stash.rowTitle,
             subtitle: stash.subtitle(),
-            menu: stashMenu(stash),
+            menu: closing(stashMenu(stash)),
             isSelected: model.selectedCommit.stash?.commit == stash.commit,
             action: {
                 isListFocused = true
                 model.select(stash: stash)
             }
         ) {
-        } commands: {
         }
         .id(stash.name)
     }
@@ -566,7 +779,6 @@ struct RefsPanel: View {
             }
         ) {
             SubmoduleCounts(submodule: submodule)
-        } commands: {
         }
         .id(submodule.refsRow)
     }
@@ -589,41 +801,74 @@ struct RefsPanel: View {
     }
 
     private func checkOut(_ name: String) {
-        model.checkOut(ref: name, showWorktree: showWorktree)
+        run { model.checkOut(ref: name, showWorktree: showWorktree) }
     }
 
-    /// Selects the first matching ref and moves focus to the list, for Return
-    /// in the filter field.
-    private func selectFirstRef() {
-        guard let details = refs.shown(sort: sort), let branchRows = refs.branchRows(sort: sort, collapsed: closedFolders),
-              let first = selectableRows(details, branchRows).first
-        else { return }
-        isListFocused = true
-        refs.step(to: first.name)
-        model.select(commit: first.commit)
+    /// Goes to the first row, for Return in the field: shows the worktree, or
+    /// selects the ref's commit in history, and takes the card away.
+    private func goToFirstRow() {
+        guard let first = selectableRows.first else { return }
+        go(to: first)
+    }
+
+    /// Goes to the row the arrow keys have got to, or takes the card away when
+    /// what's selected already shows in history.
+    private func goToSelectedRow() {
+        if let selected = selectableRows.first(where: \.isSelected) { go(to: selected) } else { close() }
+    }
+
+    private func go(to row: SelectableRow) {
+        if let worktree = row.worktree {
+            go(to: worktree)
+        } else if let commit = row.commit {
+            model.select(ref: row.name, commit: commit)
+            close()
+        }
     }
 
     /// Moves the selection through the rows that show, skipping folders,
-    /// remotes, stashes and submodules, which have no commit in history.
+    /// stashes and submodules, which have no commit in history. A ref's
+    /// commit is selected as the keys get to it, and a worktree shows once
+    /// Return is pressed on it.
     private func step(by step: Int) {
-        guard let details = refs.shown(sort: sort), let branchRows = refs.branchRows(sort: sort, collapsed: closedFolders) else { return }
-        let rows = selectableRows(details, branchRows)
+        let rows = selectableRows
         let selected = rows.firstIndex(where: \.isSelected)
         let index = selected.map { $0 + step } ?? (step > 0 ? 0 : rows.count - 1)
-        guard rows.indices.contains(index) else { return }
+        guard rows.indices.contains(index) else {
+            // Up from the first row goes back to the field.
+            if step < 0 { isFieldFocused = true }
+            return
+        }
         refs.step(to: rows[index].name)
-        model.select(commit: rows[index].commit)
+        if let commit = rows[index].commit { model.select(commit: commit) }
     }
 
-    /// The rows that have a commit to select, which leaves out a closed
-    /// folder's branches along with the folder.
-    private func selectableRows(_ details: RefDetails, _ branchRows: BranchRows) -> [(name: String, commit: ObjectID, isSelected: Bool)] {
-        var rows: [(name: String, commit: ObjectID, isSelected: Bool)] = []
+    /// A row the arrow keys stop at.
+    private struct SelectableRow {
+        /// The ref's full name, or the worktree's folder.
+        var name: String
+        var commit: ObjectID?
+        var worktree: ListedWorktree?
+        var isSelected: Bool
+    }
+
+    /// The rows that can be gone to, which leaves out a closed folder's
+    /// branches along with the folder.
+    private var selectableRows: [SelectableRow] {
+        guard let details = refs.shown(sort: sort), let branchRows else { return [] }
+        var rows: [SelectableRow] = []
+        if !isCollapsed(.worktrees) {
+            rows += worktreeRows.map { SelectableRow(name: $0.id, worktree: $0, isSelected: refs.selectedRef == $0.id) }
+        }
         for (section, lines) in [(RefsModel.Section.branches, branchRows.local), (.onlyOnRemotes, branchRows.onlyOnRemotes)] where !isCollapsed(section) {
-            rows += lines.compactMap(\.branch).compactMap { line in line.tip.map { (line.name, $0, isSelected(line)) } }
+            rows += lines.compactMap(\.branch).compactMap { line in
+                line.tip.map { SelectableRow(name: line.name, commit: $0, isSelected: isSelected(line)) }
+            }
         }
         if !isCollapsed(.tags) {
-            rows += details.tags.compactMap { tag in tag.commit.map { (tag.name, $0, isSelected(tag.name, $0)) } }
+            rows += details.tags.compactMap { tag in
+                tag.commit.map { SelectableRow(name: tag.name, commit: $0, isSelected: isSelected(tag.name, $0)) }
+            }
         }
         return rows
     }
@@ -652,12 +897,17 @@ struct RefsPanel: View {
         collapsedFolders = folders.sorted().joined(separator: "\n")
     }
 
-    /// The button with the panel's menu. It's one of Roga's own menus, like
+    /// The button with the card's menu. It's one of Roga's own menus, like
     /// the sidebar's Group and Sort, so how the refs are sorted is a submenu
     /// that says which, rather than a button of its own (decision 87).
     private var moreMenu: some View {
-        let entries = panelMenu
-        return HoverIcon { Icon.ellipsis.image }
+        let entries = Self.moreMenu(
+            sort: sort,
+            setSort: { sort = $0 },
+            collapseAll: { collapsedSections = RefsModel.Section.allCases.map(\.rawValue).joined(separator: ",") },
+            expandAll: { collapsedSections = "" }
+        )
+        return HoverIcon(size: 28) { Icon.ellipsis.image }
             .overlay { RefMenuArea(entries: entries, opensOnClick: true, opener: menuOpener) }
             .help("More")
             .accessibilityElement(children: .ignore)
@@ -667,37 +917,21 @@ struct RefsPanel: View {
             .accessibilityActions { refMenuActions(entries) }
     }
 
-    private var panelMenu: [RefMenu.Entry] {
-        Self.panelMenu(
-            sort: sort,
-            setSort: { sort = $0 },
-            filter: { refs.showFilter() },
-            collapseAll: { collapsedSections = RefsModel.Section.allCases.map(\.rawValue).joined(separator: ",") },
-            expandAll: { collapsedSections = "" },
-            hide: { visibility.isWanted.wrappedValue = false }
-        )
-    }
-
-    /// The panel's menu: how the refs are sorted, in a submenu that says which,
-    /// then its commands, with the keys the menu bar has for them.
-    static func panelMenu(
+    /// The card's menu: how the refs are sorted, in a submenu that says which,
+    /// then what opens and closes every section.
+    static func moreMenu(
         sort: RefsModel.Sort,
         setSort: @escaping (RefsModel.Sort) -> Void,
-        filter: @escaping () -> Void,
         collapseAll: @escaping () -> Void,
-        expandAll: @escaping () -> Void,
-        hide: @escaping () -> Void
+        expandAll: @escaping () -> Void
     ) -> [RefMenu.Entry] {
         [
             .submenu("Sort by", value: sort.title, entries: RefsModel.Sort.allCases.map { option in
                 .option(RefMenu.Title(option.title), isChecked: sort == option) { setSort(option) }
             }),
             .divider,
-            .command("Filter refs", shortcut: RefMenu.Shortcut(RepositoryCommands.filterRefsShortcut), action: filter),
             .command("Collapse all sections", action: collapseAll),
             .command("Expand all sections", action: expandAll),
-            .divider,
-            .command("Hide refs", shortcut: RefMenu.Shortcut(RepositoryCommands.refsPanelShortcut), action: hide),
         ]
     }
 
@@ -707,15 +941,61 @@ struct RefsPanel: View {
     }
 }
 
-/// The names of the settings that the panel and the menu bar share.
-enum RefsPanelSettings {
+/// The names of the settings that the card and the menu bar share.
+enum RefsCardSettings {
     static let sort = "refsSort"
 }
 
-extension RefDetails {
-    /// Whether the sections other than the branches' have nothing to list.
-    fileprivate var isEmpty: Bool {
-        remotes.isEmpty && tags.isEmpty && stashes.isEmpty
+/// What the card says at its foot about the checkout: the branch, and how far it
+/// is from the main branch and from its upstream. A click opens the rest (decision 120).
+private struct CheckoutRow: View {
+    let branch: BranchModel
+    let worktree: Worktree
+    let jj: JJBranchLine?
+    let open: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 8) {
+                (jj == nil ? Icon.branch : Icon.workingCopy).image
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .frame(width: RefIcon.width)
+                    .accessibilityHidden(true)
+                Text(jj == nil ? worktree.title : "Working copy")
+                    .font(.system(size: 13))
+                    .truncationMode(.middle)
+                    .layoutPriority(1)
+                Text(Self.words(branch: branch, worktree: worktree, jj: jj))
+                    .foregroundStyle(.secondary)
+                    .truncationMode(.tail)
+                Spacer(minLength: 8)
+                Text("Details")
+                Icon.chevronRight.image
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .font(.system(size: 12))
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(isHovering ? Palette.hover : .clear)
+            .contentShape(Rectangle())
+            .onHover { isHovering = $0 }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Details")
+        .accessibilityValue("\(worktree.title), \(Self.words(branch: branch, worktree: worktree, jj: jj))")
+    }
+
+    static func words(branch: BranchModel, worktree: Worktree, jj: JJBranchLine?) -> String {
+        if let jj { return jj.words ?? worktree.jjWorkspace.map { $0 + "@" } ?? "" }
+        // Its name says that it's detached.
+        if worktree.branch == nil { return "" }
+        return [branch.mainDetail()?.value, BranchControl.upstreamWords(branch: branch, worktree: worktree)]
+            .compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 
@@ -756,62 +1036,10 @@ private struct RefsNote: View {
     }
 }
 
-/// What the panel shows when the window isn't showing a worktree.
-struct RefsPanelPlaceholder: View {
-    let visibility: RefsPanelVisibility
-    /// False in a standalone window, which has no sidebar to choose a
-    /// worktree in (decision 169).
-    var asksToChooseWorktree = true
-
-    var body: some View {
-        VStack(spacing: 0) {
-            // The panel's header, with the button that hides the panel at its
-            // end, as the panel has it.
-            RefsPanelHeader {
-                RefsPanelToggle(visibility: visibility)
-            }
-            if asksToChooseWorktree {
-                RefsNote("Choose a worktree to see its repository's refs.")
-            } else {
-                Color.clear
-            }
-        }
-    }
-}
-
-/// The panel's row at the top of the window, beside the title row and as tall
-/// (decision 96), and in its gray, so that the band along the top runs across
-/// both (decision 95). Its commands are at its end, and the button that hides
-/// the panel is its last, in the window's corner, where the title row has it
-/// while the panel is hidden (decision 85).
-private struct RefsPanelHeader<Commands: View>: View {
-    @ViewBuilder var commands: Commands
-
-    var body: some View {
-        HStack(spacing: 4) {
-            commands
-        }
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.leading, 10)
-        .padding(.trailing, TitleBar.trailingInset)
-        .frame(height: TitleBar.height)
-        .background {
-            TitleRowDragArea()
-        }
-        // Behind the drag area, which has to be on top to take presses.
-        .background(Palette.titleRow)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Palette.separator)
-                .frame(height: 1)
-        }
-    }
-}
-
-/// A command on a section's heading: Add Remote… on Remotes, and on Branches,
-/// Delete Merged… while there are merged branches to delete (decision 119). It's
-/// in words while there's room, as the buttons on the headings of uncommitted
-/// files are, and an icon in a narrower panel (decision 125).
+/// A command on a section's heading: on Branches, Delete Merged… while there are
+/// merged branches to delete (decision 119). It's in words while there's room,
+/// as the buttons on the headings of uncommitted files are, and an icon when
+/// there isn't (decision 125).
 struct SectionCommand {
     let title: String
     let icon: Icon
@@ -822,7 +1050,7 @@ struct SectionCommand {
     let action: () -> Void
 }
 
-/// A section of the panel: its heading, and its rows unless it's collapsed. The
+/// A section of the card: its heading, and its rows unless it's collapsed. The
 /// heading stays at the top while the rows scroll under it, and it's pushed
 /// away by the next section's.
 ///
@@ -833,6 +1061,7 @@ struct SectionCommand {
 private struct RefSection<Rows: View>: View {
     let section: RefsModel.Section
     let count: Int
+    let besideWorktrees: Bool
     let isCollapsed: Bool
     let isFirst: Bool
     let command: SectionCommand?
@@ -845,7 +1074,7 @@ private struct RefSection<Rows: View>: View {
     @State private var isPinned = false
 
     /// The room under a section's last row, which is the room at a row's
-    /// sides, between its highlight and the panel's edges.
+    /// sides, between its highlight and the card's edges.
     static var endGap: Double { 6 }
 
     var body: some View {
@@ -862,7 +1091,7 @@ private struct RefSection<Rows: View>: View {
                     }
                 }
             } header: {
-                RefSectionHeader(section: section, count: count, isCollapsed: isCollapsed, isFirst: isFirst, isPinned: isPinned, command: command, toggle: toggle)
+                RefSectionHeader(section: section, count: count, besideWorktrees: besideWorktrees, isCollapsed: isCollapsed, isFirst: isFirst, isPinned: isPinned, command: command, toggle: toggle)
             }
         }
         // The heading is held while the section's top has gone past the top of
@@ -885,10 +1114,11 @@ private struct RefSection<Rows: View>: View {
 private struct RefSectionHeader: View {
     let section: RefsModel.Section
     let count: Int
+    let besideWorktrees: Bool
     @Environment(\.isJJWorkspace) private var isJJ
     let isCollapsed: Bool
-    /// Whether it's the first section in the list, right under the panel's
-    /// header, which ends in a line of its own.
+    /// Whether it's the first section in the list, right under the field,
+    /// which ends in a line of its own.
     let isFirst: Bool
     /// Whether it's held at the top while the section's rows scroll under it.
     let isPinned: Bool
@@ -910,7 +1140,7 @@ private struct RefSectionHeader: View {
             // The title and count never give way, because they say what the
             // section is, and the command has a shorter form.
             HStack(spacing: 8) {
-                Text(section.title(isJJ: isJJ))
+                Text(section.title(isJJ: isJJ, besideWorktrees: besideWorktrees))
                     .fontWeight(.medium)
                     .fixedSize()
                 if count > 0 {
@@ -934,7 +1164,7 @@ private struct RefSectionHeader: View {
         .padding(.leading, 16)
         .padding(.trailing, 14)
         .padding(.vertical, StuckHeadings.aroundTitle)
-        .background(Palette.surface)
+        .background(CardPopoverMetrics.fill)
         .overlay(alignment: isPinned ? .bottom : .top) {
             Rectangle()
                 .fill(Palette.separator)
@@ -946,7 +1176,7 @@ private struct RefSectionHeader: View {
             if count > 0 { toggle() }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(section.title(isJJ: isJJ))
+        .accessibilityLabel(section.title(isJJ: isJJ, besideWorktrees: besideWorktrees))
         .accessibilityValue(count > 0 ? "\(section.counted(count, isJJ: isJJ)), \(isCollapsed ? "Collapsed" : "Expanded")" : section.counted(count, isJJ: isJJ))
         .accessibilityHint(count > 0 ? "Shows or hides its rows" : "")
         .accessibilityAddTraits(count > 0 ? [.isHeader, .isButton] : .isHeader)
@@ -996,22 +1226,146 @@ enum RefIcon {
     static let gap = 6.0
 }
 
-/// How a row that the pointer can rest on takes part in lighting up what goes
-/// with it (decision 119): it says when the pointer is on it and whether it's
-/// in view, and it tints while something else lights it up.
-struct RefRowLinking {
-    let refs: RefsModel
-    /// The branch's full name.
-    let name: String
+/// A worktree's row in the card, which says what its row at the top of history
+/// says, on a line of the card's.
+private struct WorktreeRefRow<Clouds: View>: View {
+    let row: ListedWorktree
+    /// Whether it's the worktree the window shows.
+    let isShown: Bool
+    let isSelected: Bool
+    /// The slot of the remote whose color its branch takes (decision 134).
+    let slot: Int?
+    let help: String
+    let menu: [RefMenu.Entry]
+    let animation: HouseWindowAnimation
+    let show: () -> Void
+    @ViewBuilder let clouds: Clouds
+    @State private var isHovering = false
+
+    private var facts: WorktreeFacts { row.worktree.facts }
+
+    var body: some View {
+        let words = LiveRowWords(row.worktree)
+        HStack(spacing: RefIcon.gap) {
+            mark(words)
+                .frame(width: RefIcon.width)
+            HStack(spacing: 8) {
+                name
+                    .layoutPriority(1)
+                says(words)
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 7) {
+                if facts.uncommittedFiles > 0 || facts.statusFailure != nil, let badge = WorktreeBadge(for: facts) {
+                    WorktreeBadgeView(badge: badge)
+                        .padding(.trailing, -4)
+                }
+                if let counts { AheadBehind(ahead: counts.ahead, behind: counts.behind) }
+                clouds
+            }
+            .fixedSize()
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 28)
+        .background {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(isSelected ? Palette.selection : isHovering && row.worktree.canShow ? Palette.hover : .clear)
+        }
+        .padding(.horizontal, 6)
+        .opacity(facts.isDeleting ? 0.5 : 1)
+        .contentShape(Rectangle())
+        .overlay {
+            if !menu.isEmpty { RefMenuArea(entries: menu) }
+        }
+        .onTapGesture(perform: show)
+        .onHover { isHovering = $0 }
+        .help(help)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(facts.worktree.title)
+        .accessibilityValue([row.worktree.agent?.help(now: .now), help].compactMap(\.self).joined(separator: "\n"))
+        .accessibilityAddTraits(isShown ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction(.default, show)
+        .accessibilityActions { refMenuActions(menu) }
+    }
+
+    /// What an agent is doing there, conflicts, or the icon of what it is.
+    @ViewBuilder private func mark(_ words: LiveRowWords?) -> some View {
+        if let mark = words?.mark {
+            AgentLineMark(mark: mark, animation: animation)
+        } else if row.worktree.hasConflicts {
+            Icon.warning.image
+                .font(.system(size: 13))
+                .foregroundStyle(Palette.red)
+        } else {
+            let worktree = facts.worktree
+            (worktree.isLocked ? Icon.lock : .worktree(isJJ: worktree.jjWorkspace != nil, isMain: worktree.isMain)).image
+                .font(.system(size: RefIcon.size))
+                .foregroundStyle(slot == nil ? Color.secondary : Palette.remote(slot).mark)
+        }
+    }
+
+    @ViewBuilder private var name: some View {
+        if isShown {
+            CurrentRefName(title: facts.worktree.title, fill: Palette.remote(slot).fill)
+        } else {
+            FadingText(facts.worktree.title)
+                .font(.system(size: 13))
+        }
+    }
+
+    @ViewBuilder private func says(_ words: LiveRowWords?) -> some View {
+        if facts.isDeleting {
+            detail("Deleting…", .init(.secondary))
+        } else if let words {
+            let isWaiting = if case .waiting = words.state { true } else { false }
+            detail(words.words, isWaiting ? .init(AgentColors.warn) : words.mark == .failed ? .init(Palette.red) : .init(.secondary))
+        } else if let unfinished = facts.unfinished {
+            detail(unfinished.title, unfinished.hasConflicts ? .init(Palette.red) : .init(.secondary))
+        } else if facts.isStale {
+            detail("Working copy stale", .init(AgentColors.warn))
+        }
+    }
+
+    private func detail(_ text: String, _ style: AnyShapeStyle) -> some View {
+        FadingText(text)
+            .font(.system(size: 12))
+            .foregroundStyle(style)
+    }
+
+    /// How far its branch is from its upstream, or ahead of the main branch when
+    /// it has never had one.
+    private var counts: (ahead: Int, behind: Int)? {
+        if let upstream = facts.upstream { return upstream.isGone ? nil : (upstream.ahead, upstream.behind) }
+        return facts.aheadOfMain.map { ($0.ahead, 0) }
+    }
 }
 
-/// A row in the panel. It fills with gray while the pointer is over it, if
-/// clicking it does something, and a little darker while it's selected. A label
-/// beside its first line gives way to its commands while the pointer is over
-/// it. They sit at the right, in the middle of the row's height rather than on
-/// its first line, so that a two-line row leaves room above and below them,
-/// and both lines make room for them.
-private struct RefRow<Trailing: View, Commands: View>: View {
+/// The name of what's checked out here, filled in its remote's color as its
+/// badge in history is (decision 134). It's cut short rather than faded, since a
+/// fade would show in the fill. It keeps the other names' weight, since the fill
+/// sets it apart and a heavier name looked bigger (decision 137).
+private struct CurrentRefName: View {
+    let title: String
+    let fill: Color
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 13))
+            .foregroundStyle(Palette.onCurrent)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .padding(.horizontal, 7)
+            .frame(height: 20)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(fill))
+            // The fill reaches back toward the icon, so that the name stays
+            // where the other names are.
+            .padding(.leading, -3)
+    }
+}
+
+/// A row in the card. It fills with gray while the pointer is over it, if
+/// clicking it does something, and a little darker while it's selected.
+private struct RefRow<Trailing: View>: View {
     let icon: Icon
     /// Whether its icon is a dashed branch in light gray in place of `icon`,
     /// for a branch only on remotes (decision 135).
@@ -1026,7 +1380,7 @@ private struct RefRow<Trailing: View, Commands: View>: View {
     /// It gives way before the title and fades out where the row ends.
     var detail: String?
     /// Its tooltip, when it says more than the title does. The tooltip is the
-    /// title's alone, so that a command's button shows its own.
+    /// title's alone, so that a cloud shows its own.
     var help: String?
     /// What VoiceOver reads after the title, for a row whose second line is in
     /// its tooltip.
@@ -1046,8 +1400,6 @@ private struct RefRow<Trailing: View, Commands: View>: View {
     var isDone = false
     /// How much further in than a section's rows it starts (`RefIndent`).
     var indent = 0.0
-    var linking: RefRowLinking?
-    var hasCommands = false
     var action: (() -> Void)?
     /// What double-clicking the row does, after its first click has done `action`.
     var doubleAction: (() -> Void)?
@@ -1055,12 +1407,10 @@ private struct RefRow<Trailing: View, Commands: View>: View {
     /// as selecting a remote's copy, which a cloud does (decision 135).
     var extraActions: [RefRowAction] = []
     @ViewBuilder var trailing: Trailing
-    @ViewBuilder var commands: Commands
     @State private var isHovering = false
     @Environment(\.isJJWorkspace) private var isJJ
 
     var body: some View {
-        let showsCommands = isHovering && hasCommands
         HStack(spacing: RefIcon.gap) {
             Group {
                 if isIconDashed, isJJ {
@@ -1080,21 +1430,7 @@ private struct RefRow<Trailing: View, Commands: View>: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     if let titleFill {
-                        // Filled as its badge is, it's cut short rather than
-                        // faded, since a fade would show in the fill. It keeps
-                        // the other names' weight, since the fill sets it apart
-                        // and a heavier name looked bigger (decision 137).
-                        Text(title)
-                            .font(.system(size: 13))
-                            .foregroundStyle(Palette.onCurrent)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .padding(.horizontal, 7)
-                            .frame(height: 20)
-                            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(titleFill))
-                            // The fill reaches back toward the icon, so that
-                            // the name stays where the other branches' are.
-                            .padding(.leading, -3)
+                        CurrentRefName(title: title, fill: titleFill)
                             .help(help ?? title)
                     } else {
                         // A title that doesn't fit fades out at its end
@@ -1112,22 +1448,14 @@ private struct RefRow<Trailing: View, Commands: View>: View {
                             .help(help ?? title)
                     }
                     Spacer(minLength: 0)
-                    if !showsCommands {
-                        HStack(spacing: 0) { trailing }
-                            .frame(height: 16)
-                    }
+                    HStack(spacing: 0) { trailing }
+                        .frame(height: 16)
                 }
                 if let subtitle {
-                    // It gives way to the commands on hover, so it fades out
-                    // before them rather than being cut short (decision 114).
                     FadingText(subtitle)
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                 }
-            }
-            if showsCommands {
-                // Shorter than the row, so it moves no text up or down.
-                HStack(spacing: 0) { commands }
             }
         }
         .padding(.leading, 8 + indent)
@@ -1146,16 +1474,7 @@ private struct RefRow<Trailing: View, Commands: View>: View {
         // Alongside the single click rather than ahead of it, so that a click
         // doesn't wait to see whether a second one is coming.
         .simultaneousGesture(TapGesture(count: 2).onEnded { doubleAction?() })
-        .onHover { isHovering in
-            self.isHovering = isHovering
-            guard let linking else { return }
-            if isHovering {
-                linking.refs.point(at: .ref(linking.name))
-            } else {
-                linking.refs.stopPointing(at: .ref(linking.name))
-            }
-        }
-        .modifier(ReportsVisibility(linking: linking))
+        .onHover { isHovering = $0 }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(subtitle ?? detail ?? accessibilityDetails ?? "")
@@ -1173,11 +1492,8 @@ private struct RefRow<Trailing: View, Commands: View>: View {
         }
     }
 
-    /// Selected, then lit up by what the pointer rests on elsewhere, then
-    /// under the pointer.
     private var fill: Color {
         if isSelected { return Palette.selection }
-        if let linking, let color = linking.refs.linkTint(for: linking.name) { return color }
         return isHovering && action != nil ? Palette.hover : .clear
     }
 }
@@ -1186,22 +1502,6 @@ private struct RefRow<Trailing: View, Commands: View>: View {
 private struct RefRowAction {
     let title: String
     let action: () -> Void
-}
-
-/// Tells the panel's model whether a row that can light up is in view, which
-/// says whether the pill names it.
-private struct ReportsVisibility: ViewModifier {
-    let linking: RefRowLinking?
-
-    func body(content: Content) -> some View {
-        if let linking {
-            content
-                .onScrollVisibilityChange(threshold: 0.6) { linking.refs.setVisible($0, ref: linking.name) }
-                .onDisappear { linking.refs.setVisible(false, ref: linking.name) }
-        } else {
-            content
-        }
-    }
 }
 
 /// How much further in than a section's rows a row starts: a step for each
@@ -1213,53 +1513,6 @@ private enum RefIndent {
 
     static func of(_ depth: Int) -> Double {
         Double(depth) * step
-    }
-}
-
-/// A remote, on one line: the cloud where a branch has its icon, filled in
-/// the remote's color, which its branches take (decision 134), the remote's
-/// name, and its address in gray right after it, rather than at the right,
-/// where its branches have their dates. On one line it's as tall as its
-/// branches, so the section's rows are all one height. An address that doesn't
-/// fit is cut short in the middle, which keeps its host and the repository's
-/// name, and the tooltip has all of it.
-private struct RefRemoteRow: View {
-    let name: String
-    /// Its address, or what to say when it has none.
-    let detail: String
-    /// Its color, which its branches take.
-    let color: Color
-    /// What right-clicking it offers.
-    let menu: [RefMenu.Entry]
-
-    var body: some View {
-        HStack(spacing: RefIcon.gap) {
-            CloudMark(isFilled: true)
-                .foregroundStyle(color)
-                .frame(width: 13, height: 13)
-                .frame(width: RefIcon.width)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                FadingText(name)
-                    .font(.system(size: 13))
-                    .layoutPriority(1)
-                Text(detail)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 8)
-        .frame(height: 28)
-        .padding(.horizontal, 6)
-        .contentShape(Rectangle())
-        .overlay { RefMenuArea(entries: menu) }
-        .help(detail)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(name)
-        .accessibilityValue(detail)
-        .accessibilityActions { refMenuActions(menu) }
     }
 }
 
@@ -1389,7 +1642,7 @@ private struct BranchRowState: View {
 }
 
 /// How far a branch is from the one it's compared with, as arrows, in gray as
-/// a worktree's tab has them, since clicking the row selects it rather than
+/// a worktree's row has them, since clicking the row selects it rather than
 /// pulling or pushing (decision 119).
 private struct AheadBehind: View {
     let ahead: Int
@@ -1407,52 +1660,6 @@ private struct AheadBehind: View {
         .font(.system(size: 12))
         .monospacedDigit()
         .foregroundStyle(.secondary)
-        .accessibilityHidden(true)
-    }
-}
-
-/// The pill at the edge of the list that names the row the pointer lights up
-/// while that row is out of view, with an arrow toward it (decision 119). It
-/// takes no clicks, so it never gets in the way of the rows under it.
-private struct RefsPill: View {
-    let refs: RefsModel
-    /// Which edge this one is at: the bottom, for a row below the ones in view.
-    let isBelow: Bool
-
-    /// How tall a section's heading is.
-    private static var headingHeight: Double { RefSectionHeader.height }
-
-    var body: some View {
-        let pill = refs.pill.flatMap { $0.isBelow == isBelow ? $0 : nil }
-        ZStack {
-            if let pill {
-                let color = Palette.remote(pill.slot).mark
-                HStack(spacing: 5) {
-                    // The arrows the counts have.
-                    Text(isBelow ? "↓" : "↑")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(color)
-                    Text(pill.name)
-                        .font(.system(size: 11.5))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                .padding(.leading, 8)
-                .padding(.trailing, 10)
-                .frame(height: 24)
-                .background(Capsule().fill(Palette.surface))
-                .overlay(Capsule().strokeBorder(color, lineWidth: 1))
-                .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
-                .padding(.horizontal, 16)
-                // At the top, below the section's heading, which stays there
-                // as the rows scroll.
-                .padding(.top, isBelow ? 0 : Self.headingHeight + 4)
-                .padding(.bottom, isBelow ? 8 : 0)
-                .transition(.opacity)
-            }
-        }
-        .animation(.easeOut(duration: 0.15), value: pill)
-        .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 }
@@ -1480,55 +1687,35 @@ private struct SubmoduleCounts: View {
     }
 }
 
-/// Whether a window shows its refs panel: whether the user wants it, and whether
-/// it fits. The panel gives way when the window gets narrow (decision 13), and
-/// comes back when there's room for it again.
-struct RefsPanelVisibility {
-    /// The panel's width until someone drags it wider, from the wireframe.
-    nonisolated static let defaultWidth = 288.0
-    static let maximumWidth = 560.0
-    /// How wide the middle of the window has to stay. The panels under history
-    /// need 361 points of it.
-    nonisolated static let minimumMiddleWidth = 400.0
-
-    var isWanted: Binding<Bool>
-    var fits: Bool
-
-    var isShowing: Bool { isWanted.wrappedValue && fits }
-    var commandTitle: String { isShowing ? "Hide Refs" : "Show Refs" }
-
-    /// Whether the panel fits in the column it shares with the middle of the
-    /// window, at its narrowest. The window works it out as it's laid out, away
-    /// from the main actor.
-    nonisolated static func fits(column: Double) -> Bool {
-        column - defaultWidth >= minimumMiddleWidth
-    }
-}
-
-/// Hides or shows the refs panel. It's a plain icon like the button for the
-/// sidebar, rather than the glass button macOS puts in the toolbar.
-///
-/// It's last in the title row, in the window's top right corner: the last of
-/// the panel's own buttons while the panel shows, and the title row's last
-/// while it's hidden. So it doesn't move when it's clicked, as the sidebar's
-/// stays by the traffic lights (decision 85).
-struct RefsPanelToggle: View {
-    let visibility: RefsPanelVisibility
+/// The button in the row along the top of the window that opens the card under
+/// itself (decision 176), for someone looking for a branch, a tag or a stash
+/// anywhere but at the composer.
+struct RefsButton: View {
+    let model: RepositoryModel
+    let worktree: Worktree
+    let repositoryName: String
+    let folderName: String
+    let actions: WorktreeActions?
+    let showWorktree: (String, ObjectID?) -> Void
 
     var body: some View {
-        Button {
-            visibility.isWanted.wrappedValue.toggle()
-        } label: {
-            Icon.panelRight.image
+        let isOpen = Binding {
+            model.refs.card == .titleRow
+        } set: { isOpen in
+            if isOpen { model.refs.openCard(at: .titleRow) } else if model.refs.card == .titleRow { model.refs.closeCard() }
         }
-        .buttonStyle(.icon)
-        .disabled(!visibility.fits)
-        .help(visibility.fits ? visibility.commandTitle : "Make the Window Wider to Show Refs")
-        .accessibilityLabel(visibility.commandTitle)
+        let title = RefsCard.prompt(isJJ: model.isJJWorkspace)
+        Button {
+            isOpen.wrappedValue.toggle()
+        } label: {
+            Icon.search.image
+        }
+        .buttonStyle(.icon(isOn: isOpen.wrappedValue))
+        .opensOnPress(isOpen)
+        .help("\(title) (\(RepositoryCommands.goToRefShortcut.symbols))")
+        .accessibilityLabel(title)
+        .cardPopover(isPresented: isOpen, takesKeys: true) {
+            RefsCard(model: model, worktree: worktree, repositoryName: repositoryName, folderName: folderName, actions: actions, showWorktree: showWorktree)
+        }
     }
-}
-
-extension FocusedValues {
-    /// Whether the focused window shows its refs panel, for the View menu.
-    @Entry var refsPanelVisibility: RefsPanelVisibility?
 }

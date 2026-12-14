@@ -8,7 +8,7 @@ import RepositoryEngine
 /// menu (decision 149).
 extension RepositoryModel {
     /// Whether a new change can start on `commit` from its row, its badges
-    /// or a bookmark's row in the refs panel. The change the working copy is
+    /// or a bookmark's row in the refs card. The change the working copy is
     /// on has none, since its own row has New change. No workspace's working
     /// copy has one either, because that workspace is still writing it, and
     /// each time it recorded files, this workspace would go stale.
@@ -112,7 +112,7 @@ extension RepositoryModel {
     }
 
     /// Whether a bookmark can be deleted from its badge or its row in the
-    /// refs panel, by its name, as in `main`: any bookmark here but the
+    /// refs card, by its name, as in `main`: any bookmark here but the
     /// trunk's, which every workspace rebases onto (decision 151).
     func canDeleteBookmark(_ name: String) -> Bool {
         guard isJJWorkspace, let jj = history?.jj, jj.bookmarks.contains(where: { $0.name == name && !$0.targets.isEmpty }) else { return false }
@@ -169,7 +169,7 @@ extension RepositoryModel {
     private static let ancestrySearchLimit = 20_000
 
     /// What double-clicking a bookmark does in a jj workspace, on its badge
-    /// or its row in the refs panel: a new change where it is, by its full
+    /// or its row in the refs card: a new change where it is, by its full
     /// name in git, as `refs/heads/main`.
     func startChange(onBookmark ref: String) {
         guard let commit = history?.refs.refs.first(where: { $0.name == ref })?.peeled else { return }

@@ -62,7 +62,7 @@ struct StashActionsTests {
         try await git("stash", "list", "--format=%s", in: work.path).split(separator: "\n").map(String.init)
     }
 
-    /// The newest stash, as the refs panel would list it.
+    /// The newest stash, as the refs card would list it.
     func newestStash(_ work: Worktree) async throws -> StashDetails {
         let commit = try #require(ObjectID(hex: try await git("rev-parse", "stash@{0}", in: work.path)))
         let message = try await git("log", "-1", "--format=%s", commit.hex, in: work.path)

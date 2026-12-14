@@ -89,16 +89,16 @@ final class RepositoryModel {
     let selectedCommit: SelectedCommit
     /// The worktree's uncommitted changes, when their row is selected.
     let selectedChanges: SelectedChanges
-    /// What the refs panel lists.
+    /// What the refs card lists.
     let refs: RefsModel
     /// The branch in the title row, and what can be done with it.
     let branch: BranchModel
     /// Asking an agent about something git refused (decision 63).
     let gitFix: GitFixModel
-    /// Goes up when the refs panel should read its lists again, if it's showing.
+    /// Goes up when the refs card should read its lists again, if it's showing.
     private(set) var refsChecks = 0
     /// Goes up whenever the worktree has been looked at again, whether its refs
-    /// moved or only its files changed. The refs panel reads the worktree's
+    /// moved or only its files changed. The refs card reads the worktree's
     /// submodules again then, if it's showing, because how a submodule stands
     /// changes with either (decision 75).
     private(set) var worktreeLooks = 0
@@ -209,7 +209,7 @@ final class RepositoryModel {
     @ObservationIgnored private var markedPosition: CommitGraph.Position?
     /// What branches are reviewed against: the main branch and its upstream, by
     /// their full names, and the main branch's short name. It's observed, so that
-    /// the refs panel's buttons show once history knows the main branch.
+    /// the refs card's buttons show once history knows the main branch.
     private var reviewMain: (refs: [String], title: String)?
     /// Reading what's needed for a review or a stash, which selecting something
     /// else cancels.
@@ -222,7 +222,7 @@ final class RepositoryModel {
     @ObservationIgnored private let reportUncommittedFiles: (_ count: Int, _ failure: String?) -> Void
     /// Whether the worktree is a bare repository's entry, which has no files,
     /// so there's nothing to list.
-    @ObservationIgnored private let isBare: Bool
+    @ObservationIgnored let isBare: Bool
     /// Whether the worktree is a jj workspace (decision 141). git's commands
     /// that move `HEAD`, write the index or commit there would each leave jj
     /// something to clean up, so Roga offers none of them until it can run jj
@@ -477,7 +477,7 @@ final class RepositoryModel {
     private(set) var remoteNames: [String] = []
     /// The order the remotes take colors in, which history's badges and the
     /// ring around `HEAD` go by (decision 134). It's the remotes named so far
-    /// and any that only have branches left, as the refs panel has them.
+    /// and any that only have branches left, as the refs card has them.
     @ObservationIgnored private(set) var remoteOrder = RemoteOrder([String]()) {
         didSet {
             if remoteOrder != branch.remoteOrder { branch.remoteOrder = remoteOrder }
@@ -877,7 +877,7 @@ final class RepositoryModel {
         checkOut(ref: name, showWorktree: showWorktree)
     }
 
-    /// Checks out a branch by its full name, as its badge does. The refs panel's
+    /// Checks out a branch by its full name, as its badge does. The refs card's
     /// rows come here, since they have no badge. In a jj workspace, it starts a
     /// new change where the bookmark is (decision 149).
     func checkOut(ref name: String, showWorktree: @escaping (String, ObjectID?) -> Void) {
@@ -1345,9 +1345,9 @@ final class RepositoryModel {
         composer.worktreeIsPartway(through: stopped)
         selectedChanges.refresh()
         worktreeLooks += 1
-        // The refs panel reads the submodules while it's showing. One that's
-        // showing in the panels has to follow whether or not the refs panel
-        // is there, as it isn't while the panels are maximized.
+        // The refs card reads the submodules while it's showing. One that's
+        // showing in the panels has to follow whether or not the refs card
+        // is open.
         if selectedCommit.submodule != nil { refs.readSubmodules(asOf: worktreeLooks) }
     }
 
@@ -1736,14 +1736,14 @@ final class RepositoryModel {
     }
 
     /// The main branch's full name, which deleting a folder of branches or the
-    /// ones picked in the refs panel leaves out (decision 121), or nil until
+    /// ones picked in the refs card leaves out (decision 121), or nil until
     /// history has read the refs, or when there's no main branch.
     var mainBranch: String? {
         reviewMain?.refs.first
     }
 
     /// Works out what branches are reviewed against, once for each history,
-    /// because every branch's row in the refs panel asks.
+    /// because every branch's row in the refs card asks.
     private static func reviewMain(_ refs: RefList) -> (refs: [String], title: String)? {
         guard let main = refs.mainBranch else { return nil }
         let upstream = main.upstream.flatMap { upstream in refs.refs.contains { $0.name == upstream } ? upstream : nil }
@@ -1859,7 +1859,7 @@ final class RepositoryModel {
         return rows
     }
 
-    /// Selects the commit a ref points to, and the ref's row in the refs panel.
+    /// Selects the commit a ref points to, and the ref's row in the refs card.
     func select(ref name: String, commit id: ObjectID) {
         refs.select(ref: name)
         select(commit: id)

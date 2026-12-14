@@ -5,7 +5,7 @@ import TestSupport
 import Testing
 @testable import RepositoryEngine
 
-/// Reading what the refs panel lists, against real git.
+/// Reading what the refs card lists, against real git.
 @Suite(.timeLimit(.minutes(1)))
 struct RefDetailsTests {
     /// A repository with one commit on main, and a session for it.

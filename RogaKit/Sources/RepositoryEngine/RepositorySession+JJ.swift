@@ -169,7 +169,7 @@ extension RepositorySession {
     }
 
     /// How many changes conflict under a jj workspace's working copy, for the
-    /// sidebar and the tabs, or nil without a jj Roga can run (decision 145).
+    /// sidebar and history's rows, or nil without a jj Roga can run (decision 145).
     @concurrent
     public nonisolated func jjConflictedChanges(in worktree: String) async throws -> Int? {
         guard let reader = await jjAccess?.reader(in: worktree) else { return nil }

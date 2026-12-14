@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 /// The size a workspace window opens at: 1,280 by 800 points, wide enough for
-/// the sidebar, the refs panel and the panels between them, or as much of that
-/// as the screen has. Setup's window is this size too (decision 69).
+/// the sidebar, history and the review beside it, or as much of that as the
+/// screen has. Setup's window is this size too (decision 69).
 public nonisolated enum WindowSize {
     /// The size the boards draw the window at.
     public static let preferred = CGSize(width: 1280, height: 800)

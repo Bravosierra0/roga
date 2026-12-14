@@ -26,7 +26,7 @@ enum SidebarMenus {
         var openInTerminal: (String) -> Void
         /// Turns the row's name into a field for a name of its own in Roga
         /// (decision 171). Nil where there's no sidebar row to rename it in,
-        /// as on a tab.
+        /// as on the repository's name.
         var rename: (() -> Void)? = nil
     }
 

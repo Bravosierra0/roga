@@ -111,7 +111,7 @@ public actor RepositorySession {
         try await RefsLoader.load(git: git, in: worktree ?? location.directory, listsWorktrees: true)
     }
 
-    /// Lists every branch, remote, tag and stash, with what the refs panel says
+    /// Lists every branch, remote, tag and stash, with what the refs card says
     /// about each, including the subject of the commit each tag points to.
     ///
     /// - Parameter worktree: The folder of the worktree whose current branch
@@ -134,7 +134,7 @@ public actor RepositorySession {
         return details
     }
 
-    /// jj's bookmarks, for a jj workspace's refs panel, or nil for any other
+    /// jj's bookmarks, for a jj workspace's refs card, or nil for any other
     /// worktree. It's nil too when jj can't be read, which leaves git's
     /// upstreams in the panel rather than no panel.
     @concurrent
@@ -1385,7 +1385,7 @@ public enum PatchSource: Sendable, Hashable {
 
     /// Whether a submodule's row from here compares what's recorded with the
     /// commit checked out, which a worktree's unstaged changes do, and a
-    /// submodule that the refs panel lists. Every other row compares two
+    /// submodule that the refs card lists. Every other row compares two
     /// commits that are recorded.
     public var comparesSubmoduleCheckout: Bool {
         switch self {
@@ -1405,7 +1405,7 @@ public enum PatchSource: Sendable, Hashable {
     /// A group of a worktree's uncommitted files. `head` is the commit that
     /// the worktree's staged changes compare with, or nil when there's none yet.
     case worktree(path: String, group: WorktreeChanges.Group, head: ObjectID?)
-    /// One of a worktree's submodules as the refs panel lists it, which
+    /// One of a worktree's submodules as the refs card lists it, which
     /// compares the commit the worktree records with the one checked out, as
     /// its row under Unstaged does, whether or not they differ (decision 75).
     /// It's under no heading, because it may have no uncommitted change at all.
@@ -1452,7 +1452,7 @@ extension RepositorySession {
 
     /// Lists a worktree's submodules, from A to Z by path, each with the commit
     /// the worktree records for it, the commit checked out there and where
-    /// it's from, for the refs panel's section (decision 75). They're the
+    /// it's from, for the refs card's section (decision 75). They're the
     /// worktree's own, since each worktree has its own index and checkouts.
     /// A worktree without a `.gitmodules` file has none, and runs nothing.
     ///

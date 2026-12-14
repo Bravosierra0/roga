@@ -254,12 +254,12 @@ struct HistoryCommands: View {
     }
 
     /// The order's button. It's one of Roga's own menus, as the sidebar's and
-    /// the refs panel's are, so the order is a submenu that says which one is
+    /// the refs card's are, so the order is a submenu that says which one is
     /// chosen.
     private var orderMenu: some View {
         let entries = Self.orderMenu(commits: model.commitCountDescription, sort: model.sort) { model.sort = $0 }
-        // The refs panel's icon for sorting, since this orders history rather
-        // than leaving anything out.
+        // The icon for sorting, since this orders history rather than leaving
+        // anything out.
         return HoverIcon(size: buttonSize) { Icon.sort.image }
             .overlay { RefMenuArea(entries: entries, opensOnClick: true, opener: orderOpener) }
             .help("Order of History")

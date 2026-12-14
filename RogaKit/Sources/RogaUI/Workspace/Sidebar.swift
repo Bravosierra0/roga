@@ -41,8 +41,8 @@ struct Sidebar: View {
     /// The groups that are collapsed, one to a line. Like how the list is
     /// grouped and sorted, it's one setting for every window.
     @AppStorage(SidebarSettings.collapsedGroups) private var collapsedGroups = ""
-    /// Whether linked worktrees have rows, which the tabs along the top of the
-    /// window make optional (decision 95). It's one setting for every window too.
+    /// Whether linked worktrees have rows, which history's rows and the menu on
+    /// the repository's name make optional (decisions 95 and 176). It's one setting for every window too.
     @AppStorage(SidebarSettings.showsWorktrees) private var showsWorktrees = SidebarSettings.showsWorktreesByDefault
     /// The worktree this window showed last in each repository, by the
     /// repository's git directory, which a repository's row goes back to while
@@ -1380,8 +1380,7 @@ struct SidebarToggle: View {
 
 /// Whether a window shows its sidebar. The sidebar is Roga's own column
 /// rather than macOS's split view, which macOS 26 floats as a panel of glass
-/// under the title bar (decision 170). Like the refs panel, it shows and hides
-/// at once.
+/// under the title bar (decision 170). It shows and hides at once.
 struct SidebarVisibility: Equatable {
     var isShown = true
 
@@ -1396,11 +1395,13 @@ struct SidebarVisibility: Equatable {
 }
 
 /// How wide the sidebar is: 312 points at first, and dragged anywhere from 256
-/// to 560. It's one setting for every window, as the refs panel's width is.
+/// to 560. It's one setting for every window.
 enum SidebarWidth {
     static let minimum = 256.0
     static let ideal = 312.0
     static let maximum = 560.0
+    /// The narrowest the rest of the window gets beside it.
+    static let minimumBeside = 400.0
     static let key = "sidebarWidth"
 
     /// The width the sidebar starts at before it's ever dragged: the one macOS's

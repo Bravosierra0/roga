@@ -1,7 +1,7 @@
 import AppKit
 
 /// Where the last menu opened from a view, such as a row in history or in the
-/// refs panel, so that a command in it that opens a popover can open it there
+/// refs card, so that a command in it that opens a popover can open it there
 /// rather than across the window (decision 83). Create › Branch and New branch
 /// from stash… are such commands.
 ///
@@ -27,8 +27,8 @@ public enum MenuAnchor {
         }
 
         /// The side that faces the middle of the window: left of something in its
-        /// right half, such as the refs panel, and right of anything else, such as
-        /// the sidebar.
+        /// right half, and right of anything else, such as the
+        /// sidebar.
         public var edgeTowardMiddle: NSRectEdge {
             guard let view, let window = view.window else { return .maxX }
             let frame = view.convert(rect, to: nil)

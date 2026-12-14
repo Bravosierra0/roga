@@ -3,7 +3,7 @@ import GitCore
 import Observation
 import RepositoryEngine
 
-/// Mending a linked worktree from one window's sidebar or tabs. For one whose
+/// Mending a linked worktree from one window's sidebar or history. For one whose
 /// folder moved outside git, it asks where the folder is now and mends git's
 /// links to it there. For a locked one, it takes the lock off (decision 116).
 /// There's nothing to agree to, because the folder was the question, mending

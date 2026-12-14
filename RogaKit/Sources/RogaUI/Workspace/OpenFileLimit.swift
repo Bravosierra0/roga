@@ -7,7 +7,7 @@ import Darwin
 /// down to the repository, to notice when one is renamed, and `git cat-file`
 /// has three pipes. Each git command then takes four to six while it starts.
 /// With 17 repositories listed that left about 40, and a refresh that started
-/// too many commands at once showed "Too many open files" in the refs panel.
+/// too many commands at once showed "Too many open files" in the refs card.
 /// About 20 repositories would have left no room to run git at all.
 public nonisolated enum OpenFileLimit {
     /// The most Roga asks for, which is what `man setrlimit` says to ask

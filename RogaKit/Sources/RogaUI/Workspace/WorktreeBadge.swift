@@ -21,7 +21,7 @@ enum WorktreeBadge: Equatable {
     /// The most pressing of what a worktree has waiting: conflicts, then files
     /// git couldn't list, then uncommitted files, then commits to pull, then
     /// commits to push. A branch that has never had an upstream counts what it
-    /// would push against the main branch, as the refs panel does, so that a
+    /// would push against the main branch, as the refs card does, so that a
     /// worktree whose commits haven't gone anywhere doesn't look like one with
     /// nothing waiting. Only one shows, and the rest is in the tooltip.
     init?(for facts: WorktreeFacts) {

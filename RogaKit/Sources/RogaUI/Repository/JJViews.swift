@@ -227,7 +227,7 @@ nonisolated struct JJBranchLine: Equatable, Sendable {
 
 /// The branch row's part for a jj workspace that's stale: another workspace
 /// moved its working copy without updating its files, and jj refuses to run
-/// here until they're updated. It shows the tab's amber arrow and Working copy
+/// here until they're updated. It shows the sidebar's amber arrow and Working copy
 /// stale, with Update, and comes before the conflict part, since nothing else
 /// jj does can start until then (decision 163).
 struct JJStaleControl: View {

@@ -12,9 +12,8 @@ struct PanelArrangementTests {
     }
 
     @Test func theDefaultWindowHasThemBesideHistory() {
-        // With the sidebar and the refs panel at their usual widths, and a
-        // line after each.
-        let middle = WindowSize.preferred.width - SidebarWidth.ideal - RefsPanelVisibility.defaultWidth - 2
+        // With the sidebar at its usual width, and the line after it.
+        let middle = WindowSize.preferred.width - SidebarWidth.ideal - 1
         #expect(PanelArrangement.fitsBeside(width: middle))
     }
 

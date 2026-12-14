@@ -5,7 +5,7 @@ import TestSupport
 import Testing
 @testable import RepositoryEngine
 
-/// Listing a worktree's submodules for the refs panel's section, and reading
+/// Listing a worktree's submodules for the refs card's section, and reading
 /// how each one's checkout stands, against real git (decision 75).
 extension SubmoduleTests {
     /// The worktree's submodules as they list, and with how each stands added.

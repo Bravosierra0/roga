@@ -751,7 +751,7 @@ struct HistoryActionsTests {
         #expect(titles(work.model.menuEntries(forRow: 0, badge: nil) { _, _ in }) == ["Stash changes", "Discard all changes…"])
     }
 
-    @Test func aBranchInTheRefsPanelHasTheSameRows() async throws {
+    @Test func aBranchInTheRefsCardHasTheSameRows() async throws {
         let work = try await worktree()
         let entries = work.model.menuEntries(
             forBranch: originFeature,

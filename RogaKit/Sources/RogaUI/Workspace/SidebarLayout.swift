@@ -57,8 +57,8 @@ struct SidebarArrangement: Equatable {
     /// The groups showing only their label.
     var collapsed: Set<SidebarGroup> = []
     /// Whether each repository's linked worktrees have rows under it. Without
-    /// them, the repository's row stands for all its worktrees, whose tabs are
-    /// along the top of the window (decision 95).
+    /// them, the repository's row stands for all its worktrees, which are in
+    /// the menu on its name at the top of the window (decisions 95 and 176).
     var showsWorktrees = true
 
     /// The collapsed groups, from what the setting saves.
@@ -79,8 +79,8 @@ enum SidebarSettings {
     static let collapsedGroups = "sidebarCollapsedGroups"
     /// Whether the list has rows for linked worktrees (decision 95).
     static let showsWorktrees = "sidebarShowsWorktrees"
-    /// Where that setting starts. The tabs list only the shown repository's
-    /// worktrees, and these rows list every repository's.
+    /// Where that setting starts. The window lists only the shown repository's
+    /// worktrees elsewhere, and these rows list every repository's.
     static let showsWorktreesByDefault = true
 }
 

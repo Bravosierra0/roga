@@ -147,14 +147,8 @@ public struct WorkspaceView: View {
     @State private var recent = RecentWorktrees()
     @State private var sidebarVisibility = SidebarVisibility()
     @AppStorage(SidebarWidth.key) private var sidebarWidth = SidebarWidth.initial
-    @SceneStorage("showsRefsPanel") private var wantsRefsPanel = true
     /// How much room the panels under history take in this window.
     @SceneStorage("lowerPanelSize") private var lowerPanelSize = LowerPanelSize.regular
-    @AppStorage("refsPanelWidth") private var refsPanelWidth = RefsPanelVisibility.defaultWidth
-    /// Whether the refs panel fits in the column that holds the worktree and the
-    /// panel. It's kept rather than the column's width, which changes on every
-    /// frame of a drag and would update the whole window each time.
-    @State private var refsPanelFits = true
     /// Whether the window is in full screen, where the title row keeps no room
     /// for the traffic lights, since they slide down with the menu bar.
     @State private var isFullScreen = false
@@ -491,15 +485,14 @@ public struct WorkspaceView: View {
             .focusedSceneValue(\.deleteSelectedWorktree, deleteShownWorktree)
             .focusedSceneValue(\.sidebarVisibility, focusedSidebarVisibility)
             .focusedSceneValue(\.asksToClone, focusedAsksToClone)
-            .focusedSceneValue(\.refsPanelVisibility, refsPanelVisibility)
             .focusedSceneValue(\.showsSettings, $showsSettings)
             .environment(\.openSettings, openSettings)
             .focusedSceneValue(\.openSettings, openSettings)
     }
 
     /// The sidebar beside the worktree, with a line between them that drags
-    /// to resize the sidebar. It's a column Roga draws itself, as the refs
-    /// panel is, rather than macOS's split view, which macOS 26 floats as a
+    /// to resize the sidebar. It's a column Roga draws itself, rather than
+    /// macOS's split view, which macOS 26 floats as a
     /// panel of glass under the title bar, away from the traffic lights and
     /// the window's edges (decision 170).
     private var sidebarAndWorktree: some View {
@@ -508,12 +501,10 @@ public struct WorkspaceView: View {
             width: $sidebarWidth,
             minimumWidth: SidebarWidth.minimum,
             maximumWidth: SidebarWidth.maximum,
-            minimumMainWidth: RefsPanelVisibility.minimumMiddleWidth,
-            edge: .leading,
-            keepsHiddenPanel: true
+            minimumMainWidth: SidebarWidth.minimumBeside
         ) {
             worktreeColumn
-        } side: { _ in
+        } side: {
             VStack(spacing: 0) {
                 // The sidebar's part of the title row, which the traffic
                 // lights and the sidebar's button sit over.
@@ -536,30 +527,19 @@ public struct WorkspaceView: View {
         }
     }
 
-    /// The worktree, with the title row above it and the refs panel beside it.
+    /// The worktree, with the title row above it.
     private var worktreeColumn: some View {
-        SidePanelColumns(
-            isShown: refsPanelVisibility.isShowing,
-            width: $refsPanelWidth,
-            minimumWidth: RefsPanelVisibility.defaultWidth,
-            maximumWidth: RefsPanelVisibility.maximumWidth,
-            minimumMainWidth: RefsPanelVisibility.minimumMiddleWidth
-        ) {
-            VStack(spacing: 0) {
-                titleRow
-                detail
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .onGeometryChange(for: Bool.self) { PanelArrangement.fitsBeside(width: $0.size.width) } action: { fitsPanelsBeside = $0 }
-                    .onGeometryChange(for: Bool.self) { PanelArrangement.fitsBeside(width: $0.size.width, review: PanelArrangement.minimumBlameWidth) } action: { fitsBlameBeside = $0 }
-            }
-        } side: { _ in
-            refsPanel
+        VStack(spacing: 0) {
+            titleRow
+            detail
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onGeometryChange(for: Bool.self) { PanelArrangement.fitsBeside(width: $0.size.width) } action: { fitsPanelsBeside = $0 }
+                .onGeometryChange(for: Bool.self) { PanelArrangement.fitsBeside(width: $0.size.width, review: PanelArrangement.minimumBlameWidth) } action: { fitsBlameBeside = $0 }
         }
-        // The title row and the refs panel's header go up to the top of
-        // the window, where the traffic lights are.
+        // The title row goes up to the top of the window, where the traffic
+        // lights are.
         .ignoresSafeArea(.container, edges: .top)
         .background(Palette.surface)
-        .onGeometryChange(for: Bool.self) { RefsPanelVisibility.fits(column: $0.size.width) } action: { refsPanelFits = $0 }
     }
 
     /// Whether the window shows one repository with no sidebar (decision 169).
@@ -581,16 +561,6 @@ public struct WorkspaceView: View {
         }
     }
 
-    private var refsPanelVisibility: RefsPanelVisibility {
-        RefsPanelVisibility(isWanted: refsPanelWanted, fits: refsPanelFits)
-    }
-
-    /// Whether the panels under history are maximized over the room the refs
-    /// panel would take.
-    private var coversRefsPanel: Bool {
-        lowerPanelSize == .maximized && shownModel?.phase.isReady == true
-    }
-
     /// Where the files and the diff go: beside history when the middle of the
     /// window has room. While they're maximized they cover it instead, as they
     /// do in a narrow window, with the branch's row and the message box where
@@ -601,34 +571,6 @@ public struct WorkspaceView: View {
         if case .failed = model.phase { return .under }
         let fits = model.showsBlame ? fitsBlameBeside : fitsPanelsBeside
         return fits && lowerPanelSize != .maximized ? .beside : .under
-    }
-
-    /// Whether the refs panel is wanted. It isn't while the panels under history
-    /// cover its room, and asking for it then puts them back, so that Show Refs
-    /// and switching branches still show it.
-    private var refsPanelWanted: Binding<Bool> {
-        let isCovered = coversRefsPanel
-        let wantsRefsPanel = $wantsRefsPanel
-        let lowerPanelSize = $lowerPanelSize
-        return Binding {
-            wantsRefsPanel.wrappedValue && !isCovered
-        } set: { wanted in
-            if wanted, isCovered { lowerPanelSize.wrappedValue = .regular }
-            wantsRefsPanel.wrappedValue = wanted
-        }
-    }
-
-    /// The refs of the repository whose worktree the window shows.
-    @ViewBuilder private var refsPanel: some View {
-        if let selected = window?.selection,
-           let repository = list.repository(at: selected.repository),
-           case .open(let session) = repository.state,
-           repository.worktrees.contains(where: { $0.path == selected.worktree }) {
-            RefsPanel(model: model(for: selected, session: session), visibility: refsPanelVisibility, showWorktree: showWorktree(of: selected, session: session))
-                .id(selected)
-        } else {
-            RefsPanelPlaceholder(visibility: refsPanelVisibility, asksToChooseWorktree: !isStandalone)
-        }
     }
 
     /// What shows another of a repository's worktrees in the window, by its
@@ -743,11 +685,7 @@ public struct WorkspaceView: View {
                 let model = self.model(for: selected, session: session)
                 let showWorktree = self.showWorktree(of: selected, session: session)
                 let arrangement = panelArrangement(of: model)
-                let switchBranch: (() -> Void)? = refsPanelVisibility.fits ? {
-                    refsPanelVisibility.isWanted.wrappedValue = true
-                    model.refs.showFilter()
-                } : nil
-                let unlock = { repairs.unlock(worktree, in: repository, list: list) }
+                let actions = worktreeActions(in: repository)
                 // The branch's row stays above history while the panels under
                 // it are maximized, as the title row did before it. With them
                 // beside history, the composer has what the row does.
@@ -760,8 +698,7 @@ public struct WorkspaceView: View {
                             list: list,
                             repositoryName: repository.name,
                             folderName: repository.folderName,
-                            switchBranch: switchBranch,
-                            unlock: unlock,
+                            actions: actions,
                             showWorktree: showWorktree
                         )
                         .id(selected)
@@ -774,8 +711,7 @@ public struct WorkspaceView: View {
                             list: list,
                             repositoryName: repository.name,
                             folderName: repository.folderName,
-                            switchBranch: switchBranch,
-                            unlock: unlock,
+                            actions: actions,
                             showWorktree: showWorktree
                         )
                     }
@@ -832,8 +768,7 @@ public struct WorkspaceView: View {
     /// the sidebar's button, which stay in the window's corner, wherever the
     /// row is as the sidebar shows or hides. At the row's end is who the
     /// repository's commits go out as, for every worktree and agent in it
-    /// (decision 105). While the refs panel is hidden, the row ends with the
-    /// panel's button, where the panel has it (decision 85).
+    /// (decision 105), and the button that opens the refs card.
     private var titleRow: some View {
         HStack(spacing: 0) {
             repositoryBar
@@ -850,9 +785,17 @@ public struct WorkspaceView: View {
                 IdentityButton(repository: repository, list: list)
                     .padding(.leading, 8)
             }
-            if !refsPanelVisibility.isShowing {
-                RefsPanelToggle(visibility: refsPanelVisibility)
-                    .padding(.leading, 8)
+            if let model = shownModel, let (repository, worktree) = shown, let worktree, let selected = window?.selection, case .open(let session) = repository.state {
+                RefsButton(
+                    model: model,
+                    worktree: worktree,
+                    repositoryName: repository.name,
+                    folderName: repository.folderName,
+                    actions: worktreeActions(in: repository),
+                    showWorktree: showWorktree(of: selected, session: session)
+                )
+                .id(selected)
+                .padding(.leading, 8)
             }
         }
         .padding(.trailing, TitleBar.trailingInset)
