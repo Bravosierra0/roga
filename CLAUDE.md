@@ -16,20 +16,3 @@ notes, button and field labels, Settings help or setup copy:
 When Roga supports a new agent, add it where README.md and
 site/public/index.html name the agents Roga works with, including the
 page's meta descriptions.
-
-## Version control
-
-jj is optional here: some people work on this repository with jj colocated
-with git, and others with git alone. Check which one the folder you're
-working in uses before you commit or start a task:
-
-- If it has a `.jj` folder at its top, use jj to commit, describe changes
-  and move bookmarks, and do each task in its own jj workspace
-  (`jj workspace add`) rather than a git worktree. git still works for
-  reading history and for anything jj doesn't do.
-- If it doesn't, use git as usual, with a branch or a git worktree for each
-  task. Don't run jj there, even if a folder above it has a `.jj`, because
-  jj would act on that folder's working copy instead.
-
-Either way, leave the changes in other workspaces and worktrees alone, since
-they're someone else's work in progress.
