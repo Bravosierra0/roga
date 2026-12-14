@@ -16,6 +16,8 @@ struct LiveWorktree: Equatable {
     /// one stays a moment after someone has looked (decision 100), so that the
     /// row someone clicks doesn't go as they click it.
     var agent: AgentLine?
+    /// Where it is in the menu of worktrees, for the shortcut that shows it.
+    var index: Int?
 
     var path: String { facts.worktree.path }
 
@@ -62,13 +64,13 @@ struct LiveRowWords: Equatable {
     var mark: AgentLine.Mark?
     var words: String
     /// Uncommitted files, or with none, commits to pull or push.
-    var badge: WorktreeTabs.Badge?
+    var badge: WorktreeBadge?
 
     /// The words for a worktree, or nil when its row says something else: with
-    /// no agent there, or with conflicts or files git can't list, unless an
-    /// agent waits for someone.
+    /// no agent there, while it's being deleted, or with conflicts or files git
+    /// can't list, unless an agent waits for someone.
     init?(_ worktree: LiveWorktree) {
-        guard let agent = worktree.agent else { return nil }
+        guard let agent = worktree.agent, !worktree.facts.isDeleting else { return nil }
         if worktree.hasConflicts || worktree.facts.statusFailure != nil, !agent.isWaiting { return nil }
         let row = agent.row()
         state = agent.summary.state
@@ -81,7 +83,7 @@ struct LiveRowWords: Equatable {
         }
         let said = [row.lead.words, row.words ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
         words = said.isEmpty ? row.lead.spoken : said
-        badge = WorktreeTabs.badge(for: worktree.facts)
+        badge = WorktreeBadge(for: worktree.facts)
     }
 }
 
@@ -266,6 +268,12 @@ extension RepositoryModel {
         // so its dot stays hollow.
         content.hasNoChanges = shown.facts.uncommittedFiles == 0 && shown.facts.statusFailure == nil && shown.facts.worktree.jjWorkspace == nil
         content.isLit = isOwn && isUncommittedRowLit
+        if shown.facts.isDeleting {
+            content.subject = "Deleting…"
+            content.body = nil
+            content.isWarning = false
+        }
+        if fileScope == nil { content.help = WorktreeMenu.help(for: shown.facts, index: shown.index) }
         if isOwn { content.stackLine = stackLine(atRow: row) }
         if content.badges.isEmpty, namesWorktrees, let badge = badge(of: shown.facts.worktree, isOwn: isOwn) {
             content.badges = [badge.colored(by: remoteOrder)]
@@ -344,11 +352,14 @@ extension RepositoryModel {
     /// change, with a description once someone writes one (decision 141).
     private func workingCopyContent(_ workspace: JJWorkspace?, of worktree: LiveWorktree, isOwn: Bool) -> CommitRowContent {
         if worktree.facts.statusFailure != nil { return uncommittedContent(worktree) }
-        let files = switch worktree.facts.uncommittedFiles {
+        var files = switch worktree.facts.uncommittedFiles {
         case 0: "no changed files"
         case 1: "1 changed file"
         default: "\(worktree.facts.uncommittedFiles.formatted()) changed files"
         }
+        // jj won't run in a workspace that another one left stale until its
+        // files are updated (decision 142).
+        if worktree.facts.isStale { files = "working copy stale, " + files }
         // A fix for a conflict says which (decision 145).
         let resolving = isOwn ? resolvingChange.map { "Resolving \($0.letters)" } : nil
         let subject = resolving ?? workspace?.subject ?? ""

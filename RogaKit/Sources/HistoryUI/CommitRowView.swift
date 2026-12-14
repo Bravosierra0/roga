@@ -166,7 +166,9 @@ final class CommitCellView: NSView {
     private func updateToolTips() {
         var frames: [NSRect] = []
         signedMarkFrame = nil
-        if let content, !content.badges.isEmpty || content.isSigned {
+        if content?.help != nil {
+            frames = [bounds]
+        } else if let content, !content.badges.isEmpty || content.isSigned {
             let layout = CommitRowLayout(content: content, size: bounds.size)
             signedMarkFrame = layout.signedMark
             frames = layout.badges + [layout.signedMark].compactMap { $0 }
@@ -709,6 +711,7 @@ final class CommitCellView: NSView {
 extension CommitCellView: NSViewToolTipOwner {
     func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
         guard let content else { return "" }
+        if let help = content.help { return help }
         if signedMarkFrame?.contains(point) == true { return Self.signedMarkToolTip }
         guard let index = toolTipFrames.firstIndex(where: { $0.contains(point) }), index < content.badges.count else { return "" }
         return content.badges[index].spokenTitle

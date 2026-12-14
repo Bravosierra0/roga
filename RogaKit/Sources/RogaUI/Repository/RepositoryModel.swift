@@ -157,6 +157,8 @@ final class RepositoryModel {
     @ObservationIgnored private var loaded: LoadRequest?
     /// The rows the commit list has in view, which it says while it's showing.
     @ObservationIgnored var rowsInView: () -> Range<Int> = { 0..<0 }
+    /// Scrolls the list until a row shows, which the list does.
+    @ObservationIgnored var revealRow: (Int) -> Void = { _ in }
     /// The text of commits the list has drawn, by commit. A commit's message
     /// never changes, so the text stays when history loads again, and the rows
     /// that were showing have theirs at once.
@@ -1592,6 +1594,14 @@ final class RepositoryModel {
     /// Selects the row for this worktree's uncommitted changes, if it has one.
     func selectWorkingTreeRow() {
         if let row = workingTreeRow { selectRow(row) }
+    }
+
+    /// Selects the row for this worktree's uncommitted changes and scrolls up to
+    /// it, even when it was selected already.
+    func goToWorkingTreeRow() {
+        guard let row = workingTreeRow else { return }
+        selectRow(row)
+        revealRow(row)
     }
 
     /// Lets this worktree's row go, if it only stayed while it was selected.

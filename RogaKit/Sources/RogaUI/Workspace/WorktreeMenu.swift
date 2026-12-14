@@ -6,7 +6,8 @@ import MenuUI
 import RepositoryEngine
 import SwiftUI
 
-/// What a worktree's tab, and its row in a menu of worktrees, say about it.
+/// What a worktree's row in history, and its row in a menu of worktrees, say
+/// about it.
 struct WorktreeFacts: Equatable {
     var worktree: Worktree
     var uncommittedFiles = 0
@@ -27,7 +28,7 @@ struct WorktreeFacts: Equatable {
 }
 
 /// What the menu bar does with the worktree a window shows, and the other
-/// worktrees in its repository it can switch to, in the order of their tabs.
+/// worktrees in its repository it can switch to, in the order git lists them.
 struct WorktreeCommands {
     struct Worktree {
         var path: String
@@ -45,7 +46,7 @@ struct WorktreeCommands {
     var reveal: (() -> Void)?
     var openInTerminal: (() -> Void)?
 
-    /// The worktree that many tabs after the one on screen, going around from
+    /// The worktree that many places after the one on screen, going around from
     /// the last to the first, and skipping any that can't be shown, or nil when
     /// there's no other to go to.
     func worktree(after step: Int) -> Worktree? {
@@ -72,14 +73,11 @@ extension RefMenu.Shortcut {
     }
 }
 
-/// A menu of a repository's worktrees, each on two lines, the main worktree
-/// first, and what the menu bar's worktree commands do. The repository's name
-/// in the title row opened it until the worktrees became tabs (decision 95),
-/// whose tooltips say what its second lines say. Its rows are kept for a menu of
-/// the tabs that don't fit the window, which isn't built yet.
+/// The menu that the repository's name in the title row opens, which lists its
+/// worktrees, each on two lines and the main worktree first, and then makes
+/// another (decision 176), and what the menu bar's worktree commands do.
 enum WorktreeMenu {
-    /// What the menu and the menu bar do. Only `show` is in the menu, and the
-    /// rest are the menu bar's.
+    /// What the menu bar does.
     struct Actions {
         /// Shows the worktree in this folder in the window.
         var show: (String) -> Void
@@ -92,19 +90,46 @@ enum WorktreeMenu {
 
     /// Each row has the shortcut of its command in the menu bar, which does the
     /// same with the menu closed: Command-1 to Command-9 for the first nine
-    /// worktrees, in the order they're listed.
+    /// worktrees, in the order they're listed. One whose folder is missing
+    /// can't be shown, so its row opens what can be done about that.
     ///
-    /// - Parameter now: The time to say how long agents have been at it from.
-    static func entries(for facts: [WorktreeFacts], shown: String, now: Date = .now, actions: Actions) -> [RefMenu.Entry] {
-        facts.filter { !$0.worktree.isBare }.enumerated().map { index, facts in
-            var choice = choice(for: facts, isCurrent: facts.worktree.path == shown, now: now) { actions.show(facts.worktree.path) }
+    /// - Parameters:
+    ///   - isJJ: Whether jj shares the repository, where a new folder is a jj
+    ///     workspace (decision 146).
+    ///   - now: The time to say how long agents have been at it from.
+    ///   - show: Shows the worktree in a folder in the window.
+    ///   - menu: A worktree's own menu.
+    ///   - newWorktree: Starts a new branch in a new worktree, from the
+    ///     repository's own folder.
+    static func entries(
+        for facts: [WorktreeFacts],
+        shown: String,
+        isJJ: Bool = false,
+        now: Date = .now,
+        show: @escaping (String) -> Void,
+        menu: (Worktree) -> [RefMenu.Entry] = { _ in [] },
+        newWorktree: ((String) -> Void)? = nil
+    ) -> [RefMenu.Entry] {
+        var entries = facts.filter { !$0.worktree.isBare }.enumerated().map { index, facts -> RefMenu.Entry in
+            if facts.worktree.isPrunable {
+                return .submenu(RefMenu.Title(facts.worktree.title), value: "Folder missing", entries: menu(facts.worktree))
+            }
+            var choice = choice(for: facts, isCurrent: facts.worktree.path == shown, now: now) { show(facts.worktree.path) }
             choice.shortcut = RepositoryCommands.worktreeShortcut(index).map(RefMenu.Shortcut.init)
             return .choice(choice)
         }
+        // A bare repository has no files to start a branch in.
+        if let newWorktree, let main = facts.first?.worktree, main.isMain, !main.isBare {
+            let start = NewWorktreePopover.start(of: main)
+            // jj picks where a new workspace starts (decision 146).
+            let title: RefMenu.Title = isJJ ? "New workspace…" : start.map { "New worktree from \(branch: $0)…" } ?? "New worktree…"
+            entries += [.divider, .command(title) { newWorktree(main.path) }]
+        }
+        return entries
     }
 
     /// What the menu bar does with the worktree on screen and the others in
-    /// its repository, which this menu does too, in the same order.
+    /// its repository, in the order the menu lists them.
     static func commands(of repository: ListedRepository, shown: Worktree, actions: Actions) -> WorktreeCommands {
         let worktrees = repository.worktrees.filter { !$0.isBare }.map { worktree in
             let isCurrent = worktree.path == shown.path
@@ -219,6 +244,26 @@ enum WorktreeMenu {
             : RefMenu.Count(facts.uncommittedFiles.formatted(), color: .systemOrange)
     }
 
+    /// The tooltip of a worktree's row in history: the branch's whole name and
+    /// the shortcut that shows it, then what the menu says about it besides its
+    /// agents, which the row says itself. It ends with the folder, and with
+    /// the lock's reason and what git said on lines of their own.
+    ///
+    /// - Parameter index: Where the worktree is among them, for its shortcut.
+    static func help(for facts: WorktreeFacts, index: Int?) -> String {
+        var facts = facts
+        facts.agent = nil
+        // A jj workspace is never on a branch, so it's named as the
+        // workspace it is (decision 143).
+        var title = facts.worktree.jjWorkspace.map { "Workspace \($0)" } ?? facts.worktree.title
+        if let index, index < 9 { title += "  ⌘\(index + 1)" }
+        let details = details(for: facts).map(\.text).joined(separator: " · ")
+        return [title, details, facts.worktree.lockReasonLine, StatusFailureNote.worktree(facts.statusFailure)?.help]
+            .compactMap(\.self)
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+    }
+
     /// The amber of the waiting mark, for the menu, which AppKit draws. Made
     /// from SwiftUI's color, it keeps both its light and its dark version.
     static let agentWaitingColor = NSColor(AgentColors.warn)
@@ -246,7 +291,7 @@ enum WorktreeMenu {
             )
             facts.agent = agents?.summary(forWorktree: worktree.path, in: list)
             // The shown worktree's history has every workspace's, so a squash
-            // here marks the agent's tab that it left stale.
+            // here marks the agent's workspace that it left stale.
             facts.isStale = worktree.path == shown
                 ? model?.workspaceIsStale == true
                 : model?.history?.jj?.workspace(at: worktree.path)?.isStale == true

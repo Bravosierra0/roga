@@ -287,6 +287,9 @@ public struct CommitRowContent: Hashable {
     /// Whether the row stands for a worktree's uncommitted changes rather than
     /// a commit, which its hollow dot shows.
     public var isWorkingTree: Bool
+    /// What the whole row says under the pointer, for a worktree's row. Nil for
+    /// a commit's, where each badge has its own tooltip.
+    public var help: String?
     /// Whether the worktree has no uncommitted changes, and has its row for
     /// what an agent there says, which a small filled dot shows (decision
     /// 176).

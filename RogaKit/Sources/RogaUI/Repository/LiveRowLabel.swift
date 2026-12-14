@@ -6,8 +6,8 @@ import SwiftUI
 /// What an agent is doing in a worktree, after the branch's badge in the
 /// worktree's row at the top of history (decision 176): the sidebar's mark,
 /// what the agent said, with a light running through it while it works
-/// (decision 100), then the worktree's number, as on its tab, and how long the
-/// agent has been at it.
+/// (decision 100), then the one number about the worktree, and how long the agent
+/// has been at it.
 ///
 /// It reads what it says from the model, so a new line from an agent changes
 /// this view and leaves the list alone.
@@ -24,37 +24,50 @@ struct LiveRowLabel: View {
     /// The room for how long, which every row keeps, so that the numbers
     /// before it line up.
     private static let timeWidth: CGFloat = 44
+    /// The room the words keep before how long gives way.
+    private static let wordsWidth: CGFloat = 130
 
     var body: some View {
         if let worktree = model.liveWorktree(worktree), let agent = worktree.agent, let row = LiveRowWords(worktree) {
             TimelineView(agent.minutes) { context in
-                HStack(spacing: 7) {
-                    if let mark = row.mark {
-                        AgentLineMark(mark: mark, animation: HouseWindowAnimation.forRepository(animationName, on: context.date))
-                    }
-                    FadingText(row.words)
-                        .foregroundStyle(tone(row))
-                        .overlay {
-                            if row.state == .working {
-                                TextShimmer(text: row.words, font: Self.font)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if let badge = row.badge {
-                        TabBadge(badge: badge)
-                            .fixedSize()
-                    }
-                    Text(agent.agents.first.flatMap { AgentLine.time(of: $0, now: context.date) } ?? "")
-                        .font(.system(size: 12))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .frame(width: Self.timeWidth, alignment: .trailing)
+                // How long goes first when there's little room, since what the
+                // agent says matters more.
+                ViewThatFits(in: .horizontal) {
+                    line(row, agent, now: context.date, showsTime: true)
+                    line(row, agent, now: context.date, showsTime: false)
                 }
-                .font(.system(size: Self.fontSize))
-                .lineLimit(1)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
         }
+    }
+
+    private func line(_ row: LiveRowWords, _ agent: AgentLine, now: Date, showsTime: Bool) -> some View {
+        HStack(spacing: 7) {
+            if let mark = row.mark {
+                AgentLineMark(mark: mark, animation: HouseWindowAnimation.forRepository(animationName, on: now))
+            }
+            FadingText(row.words)
+                .foregroundStyle(tone(row))
+                .overlay {
+                    if row.state == .working {
+                        TextShimmer(text: row.words, font: Self.font)
+                    }
+                }
+                .frame(idealWidth: showsTime ? Self.wordsWidth : nil, maxWidth: .infinity, alignment: .leading)
+            if let badge = row.badge {
+                WorktreeBadgeView(badge: badge)
+                    .fixedSize()
+            }
+            if showsTime {
+                Text(agent.agents.first.flatMap { AgentLine.time(of: $0, now: now) } ?? "")
+                    .font(.system(size: 12))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: Self.timeWidth, alignment: .trailing)
+            }
+        }
+        .font(.system(size: Self.fontSize))
+        .lineLimit(1)
     }
 
     /// Amber while the agent waits for you, red when its turn ended with an

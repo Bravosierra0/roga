@@ -95,12 +95,14 @@ struct CommitList: NSViewRepresentable {
         func follow(_ model: RepositoryModel) {
             if model !== self.model {
                 self.model.rowsInView = { 0..<0 }
+                self.model.revealRow = { _ in }
                 self.model = model
                 shownVersion = nil
             }
             // The window builds a new list when it shows another repository,
             // and a list that's gone shows nothing.
             model.rowsInView = { [weak controller] in controller?.rowsInView ?? 0..<0 }
+            model.revealRow = { [weak controller] in controller?.reveal(row: $0) }
         }
 
         /// A click on another worktree's row shows that worktree, whose row is

@@ -606,20 +606,21 @@ public final class AgentMonitor {
     /// The same across several worktrees, for the row that stands for the
     /// ones a collapsed repository hides.
     func summary(forWorktrees paths: [String], in list: RepositoryList) -> AgentSummary? {
-        let byWorktree = placedMarks(in: list)
-        let looks = looks
-        var shown: [Mark] = []
-        for path in paths {
-            guard let placed = byWorktree[path] else { continue }
-            let seenAt = looks[path]?.last
-            shown += placed.filter { mark in
-                if case .finished = mark.phase { seenAt.map { mark.since > $0 } ?? true } else { true }
-            }
+        AgentSummary(paths.flatMap { unseenSessions(inWorktree: $0, in: list) })
+    }
+
+    /// What the sessions in a worktree are doing, without those that finished
+    /// before someone last looked.
+    func unseenSessions(inWorktree path: String, in list: RepositoryList) -> [AgentSummary.Session] {
+        guard let placed = placedMarks(in: list)[path] else { return [] }
+        let seenAt = looks[path]?.last
+        let shown = placed.filter { mark in
+            if case .finished = mark.phase { seenAt.map { mark.since > $0 } ?? true } else { true }
         }
         // Only a row with a mark reads what its sessions are doing, and idle
         // sessions have none.
         let activities = shown.contains { $0.phase != .idle } ? activities : [:]
-        return AgentSummary(shown.map { (host: $0.host, phase: $0.phase, since: $0.since, activity: activities[$0.key]) })
+        return shown.map { (host: $0.host, phase: $0.phase, since: $0.since, activity: activities[$0.key]) }
     }
 
     /// The sessions in one worktree that are doing something or have finished,
@@ -792,6 +793,9 @@ public final class AgentMonitor {
 /// What a sidebar row's mark stands for: the most urgent state among the
 /// agent sessions in its worktrees (decision 41).
 struct AgentSummary: Equatable {
+    /// One session, as the summary reads it.
+    typealias Session = (host: AgentHost, phase: AgentPhase, since: Date, activity: String?)
+
     enum State: Equatable {
         /// An agent can't go on until the person does something.
         case waiting(WaitReason)
@@ -824,11 +828,11 @@ struct AgentSummary: Equatable {
     /// of them needs a mark: waiting beats working, and working beats
     /// finished, because that's the order in which they need the person.
     /// Idle sessions have no mark.
-    init?(_ sessions: [(host: AgentHost, phase: AgentPhase, since: Date, activity: String?)]) {
+    init?(_ sessions: [Session]) {
         let waiting = sessions.filter { if case .waiting = $0.phase { true } else { false } }
         let working = sessions.filter { $0.phase == .working }
         let finished = sessions.filter { if case .finished = $0.phase { true } else { false } }
-        let chosen: [(host: AgentHost, phase: AgentPhase, since: Date, activity: String?)]
+        let chosen: [Session]
         if !waiting.isEmpty {
             chosen = waiting
         } else if !working.isEmpty {

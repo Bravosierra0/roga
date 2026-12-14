@@ -257,6 +257,12 @@ public final class CommitTableController: NSObject, NSTableViewDataSource, NSTab
         }
     }
 
+    /// Scrolls a row into view, as little as that takes.
+    public func reveal(row: Int) {
+        guard (0..<tableView.numberOfRows).contains(row) else { return }
+        tableView.scrollRowToVisible(row)
+    }
+
     /// Scrolls the first selected row into view, as little as that takes. A new
     /// list has no height until it's laid out, and scrolling then would put the row
     /// at the top of the list however near the top it is, so that waits.
