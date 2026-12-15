@@ -1987,19 +1987,19 @@ final class RepositoryModel {
         }
     }
 
-    /// How many files have uncommitted changes, as the composer says it.
-    static func filesTitle(_ count: Int, isJJ: Bool) -> String {
-        let kind = isJJ ? "changed" : "uncommitted"
-        return switch count {
-        case 0: "No \(kind) files"
-        case 1: "1 \(kind) file"
-        default: "\(count.formatted()) \(kind) files"
+    /// How many files a worktree has changed since its commit, as its row in
+    /// history and the composer say it (decision 184).
+    static func filesTitle(_ count: Int) -> String {
+        switch count {
+        case 0: "No changes"
+        case 1: "1 changed file"
+        default: "\(count.formatted()) changed files"
         }
     }
 
     /// What the row for uncommitted changes says while git can't list them,
     /// as the sidebar's mark does in its tooltip.
-    static let statusFailureTitle = "Can't list uncommitted files"
+    static let statusFailureTitle = "Can't list changed files"
 
     /// How many rows come before the first commit.
     var rowOffset: Int { topRows.count }

@@ -325,11 +325,11 @@ struct SidebarLayoutTests {
     @Test func aRowSaysWhatGitSaidWhenItCantListAWorktree() {
         #expect(StatusFailureNote.worktree(nil) == nil)
         let one = StatusFailureNote.worktree("fatal: index file corrupt")
-        #expect(one?.help == "Can't list uncommitted files: fatal: index file corrupt")
-        #expect(one?.spoken == "can't list uncommitted files")
+        #expect(one?.help == "Can't list changed files: fatal: index file corrupt")
+        #expect(one?.spoken == "can't list changed files")
         #expect(StatusFailureNote.hidden(0) == nil)
-        #expect(StatusFailureNote.hidden(1)?.help == "Can't list uncommitted files in 1 of these worktrees.")
-        #expect(StatusFailureNote.hidden(2)?.spoken == "can't list uncommitted files in 2 of these worktrees")
+        #expect(StatusFailureNote.hidden(1)?.help == "Can't list changed files in 1 of these worktrees.")
+        #expect(StatusFailureNote.hidden(2)?.spoken == "can't list changed files in 2 of these worktrees")
     }
 
     @Test func aCollapsedRepositoryStillShowsTheSelectedWorktree() {

@@ -727,7 +727,7 @@ struct JJEditingTests {
         // The new working copy still has its row, which stays selected, so
         // the box is there to describe it.
         #expect(model.showsWorkingTreeRow)
-        #expect(model.rowContent(0).subject == "No changed files")
+        #expect(model.rowContent(0).subject == "No changes")
         #expect(model.selectedChanges.isSelected)
         // An agent has nothing to read in it (decision 157).
         #expect(model.composer.generator.readiness == .nothingChanged)
@@ -747,7 +747,7 @@ struct JJEditingTests {
         #expect(model.branch.failure == nil)
         #expect(try await repository.log("@", "description") == "Plan the next step\n")
         #expect(model.rowContent(0).subject == "Plan the next step")
-        #expect(model.rowContent(0).body == "· no changed files")
+        #expect(model.rowContent(0).body == "· no changes")
         // Committing it would only make an empty change, but a new one can
         // start on top of it.
         #expect(!model.composer.action.isEnabled)

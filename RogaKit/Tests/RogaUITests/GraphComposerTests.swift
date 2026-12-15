@@ -21,9 +21,8 @@ struct GraphComposerTests {
     }
 
     @Test func itCountsTheFiles() {
-        #expect(RepositoryModel.filesTitle(1, isJJ: false) == "1 uncommitted file")
-        #expect(RepositoryModel.filesTitle(3, isJJ: false) == "3 uncommitted files")
-        #expect(RepositoryModel.filesTitle(0, isJJ: true) == "No changed files")
-        #expect(RepositoryModel.filesTitle(2, isJJ: true) == "2 changed files")
+        #expect(RepositoryModel.filesTitle(1) == "1 changed file")
+        #expect(RepositoryModel.filesTitle(3) == "3 changed files")
+        #expect(RepositoryModel.filesTitle(0) == "No changes")
     }
 }

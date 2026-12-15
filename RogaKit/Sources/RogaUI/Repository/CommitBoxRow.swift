@@ -217,7 +217,7 @@ struct ChangeCountMenu: View {
         .menuIndicator(.hidden)
         .modifier(BoxToolFill())
         .help(composer.isJJWorkspace ? "Squash or Discard Changes" : "Stage, Stash or Discard Changes")
-        .accessibilityLabel(composer.isJJWorkspace ? "Changed Files" : "Uncommitted Changes")
+        .accessibilityLabel("Changed Files")
         .accessibilityValue(count.spoken)
     }
 

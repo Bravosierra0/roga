@@ -151,11 +151,11 @@ struct LiveRowsTests {
         model.show(liveWorktrees: worktrees)
         #expect(model.topRows == [.worktree(worktrees[2].path)])
         let two = model.rowContent(0)
-        #expect(two.subject == "2 uncommitted files")
+        #expect(two.subject == "2 changed files")
         // Its line runs to the commit with the branch's badge, and only
         // VoiceOver and the tooltip name it here.
         #expect(two.badges.isEmpty)
-        #expect(two.spokenText == "two, 2 uncommitted files")
+        #expect(two.spokenText == "two, 2 changed files")
         #expect(two.help?.hasPrefix("two") == true)
         #expect(two.dot == .hollow)
         #expect(model.workingTreeRow == nil)
@@ -181,7 +181,7 @@ struct LiveRowsTests {
         #expect(model.topRows == worktrees.map { .worktree($0.path) })
         #expect(model.workingTreeRow == 0)
         let own = model.rowContent(0)
-        #expect(own.subject == "3 uncommitted files")
+        #expect(own.subject == "3 changed files")
         #expect(own.badges.isEmpty)
         #expect(!own.isCurrent)
         #expect((model.rowOffset..<model.rowCount).contains { model.rowContent($0).isCurrent })
@@ -193,7 +193,7 @@ struct LiveRowsTests {
         let (model, worktrees) = try await makeModel(branches: [])
         model.show(liveWorktrees: worktrees)
         model.show(uncommittedFiles: 1)
-        #expect(model.rowContent(0).spokenText == "1 uncommitted file")
+        #expect(model.rowContent(0).spokenText == "1 changed file")
     }
 
     /// How many files are uncommitted comes before what an agent says, so an
@@ -208,9 +208,9 @@ struct LiveRowsTests {
         model.show(liveWorktrees: worktrees)
         #expect(model.historyVersion != version)
         let row = model.rowContent(0)
-        #expect(row.subject == "2 uncommitted files")
+        #expect(row.subject == "2 changed files")
         #expect(model.agentWords(atRow: 0)?.words == "Run the tests")
-        #expect(row.spokenText.hasPrefix("one, 2 uncommitted files, Claude Code is working"))
+        #expect(row.spokenText.hasPrefix("one, 2 changed files, Claude Code is working"))
 
         worktrees[1].facts.hasConflicts = true
         worktrees[1].facts.unfinished = UnfinishedWork(work: .merge, conflicts: 1)
@@ -231,7 +231,7 @@ struct LiveRowsTests {
         let row = model.rowContent(0)
         #expect(row.dot == .small)
         #expect(row.badges.isEmpty)
-        #expect(row.subject == "No uncommitted files")
+        #expect(row.subject == "No changes")
         #expect(row.spokenName == worktrees[detached].facts.worktree.title)
         #expect(model.agentWords(atRow: 0)?.words == "Run the tests")
         #expect(row.body?.hasPrefix("Claude Code is working") == true)
@@ -366,7 +366,7 @@ struct LiveRowsTests {
         worktrees[1].agent = nil
         second.show(liveWorktrees: worktrees)
         #expect(second.workingTreeRow == 0)
-        #expect(second.rowContent(0).subject == "No uncommitted files")
+        #expect(second.rowContent(0).subject == "No changes")
         second.selectRow(2)
         let commit = second.selectedCommit.id
         #expect(second.workingTreeRow == nil)

@@ -150,7 +150,7 @@ struct CommitComposerTests {
         #expect(work.model.selectedFile.file?.path == "a-new.txt")
         #expect(work.model.selectedFile.group == .untracked)
         // The row for all of it says the same, staged or not.
-        #expect(work.model.rowContent(0).subject == "3 uncommitted files")
+        #expect(work.model.rowContent(0).subject == "3 changed files")
 
         await settled(work)
         let status = try await work.model.session.status(in: work.path)
@@ -308,11 +308,11 @@ struct CommitComposerTests {
         try write("new\n", to: "new.txt", in: work.path)
         #expect(work.composer.placeholder == "Message")
         try await open(work)
-        #expect(work.composer.placeholder == "Message for 2 files")
+        #expect(work.composer.placeholder == "Describe the changes in 2 files")
         work.changes.toggleSelectedFile()
-        #expect(work.composer.placeholder == "Message for 1 staged file")
+        #expect(work.composer.placeholder == "Describe the changes in 1 staged file")
         work.changes.toggleSelectedFile()
-        #expect(work.composer.placeholder == "Message for 2 staged files")
+        #expect(work.composer.placeholder == "Describe the changes in 2 staged files")
         work.composer.setAmending(true)
         #expect(work.composer.placeholder == "Message")
         await work.composer.readingMessage?.value

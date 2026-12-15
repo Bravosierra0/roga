@@ -94,7 +94,7 @@ struct JJWorkspaceTests {
         #expect(model.topRows == worktrees.map { .worktree($0.path) })
         let agent = model.rowContent(1)
         #expect(agent.subject == "agent work")
-        #expect(agent.body == "· no changed files")
+        #expect(agent.body == "· no changes")
         // The other workspace's badge is outlined, and only this one's dot has
         // the ring.
         #expect(agent.badges.map(\.title) == ["agent@"])

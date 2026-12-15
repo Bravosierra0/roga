@@ -262,7 +262,7 @@ private struct WaitingChanges: View {
     var body: some View {
         let draft = model.composer.shownMessage.prefix { !$0.isNewline }
         let hasFailed = model.statusFailure != nil
-        let title = hasFailed ? RepositoryModel.statusFailureTitle : RepositoryModel.filesTitle(model.uncommittedFiles, isJJ: model.isJJWorkspace)
+        let title = hasFailed ? RepositoryModel.statusFailureTitle : RepositoryModel.filesTitle(model.uncommittedFiles)
         Button(action: model.writeMessage) {
             HStack(spacing: 8) {
                 Circle()
@@ -293,7 +293,7 @@ private struct WaitingChanges: View {
             .onHover { isHovering = $0 }
         }
         .buttonStyle(.plain)
-        .help(model.isJJWorkspace ? "Show Working Copy" : "Show Uncommitted Changes")
+        .help(model.isJJWorkspace ? "Show Working Copy" : "Show Changes")
         .accessibilityLabel(title)
         .accessibilityValue(String(draft))
     }

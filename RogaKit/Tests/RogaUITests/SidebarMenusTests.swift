@@ -38,9 +38,9 @@ struct SidebarMenusTests {
             return
         }
         #expect(groupValue == "None")
-        #expect(sortValue == "Uncommitted changes")
+        #expect(sortValue == "Changes")
         #expect(titles(groups) == ["  Organization", "✓ None"])
-        #expect(titles(sorts) == ["  Name", "✓ Uncommitted changes"])
+        #expect(titles(sorts) == ["  Name", "✓ Changes"])
         if case let .option(_, _, action) = groups[0] { action() }
         if case let .option(_, _, action) = sorts[0] { action() }
         #expect(grouping == [true])
@@ -226,8 +226,8 @@ struct SidebarMenusTests {
         #expect(Worktree(path: "/agents/empty", branch: "refs/heads/new").newWorkspaceStart == nil)
 
         #expect(NewWorktreePopover.filesLeftBehindNote(0) == nil)
-        #expect(NewWorktreePopover.filesLeftBehindNote(1) == "1 uncommitted file stays in this worktree.")
-        #expect(NewWorktreePopover.filesLeftBehindNote(3) == "3 uncommitted files stay in this worktree.")
+        #expect(NewWorktreePopover.filesLeftBehindNote(1) == "1 changed file stays in this worktree.")
+        #expect(NewWorktreePopover.filesLeftBehindNote(3) == "3 changed files stay in this worktree.")
     }
 
     @Test func aJJWorkspaceStartsWhereJJSays() throws {

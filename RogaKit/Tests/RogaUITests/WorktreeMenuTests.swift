@@ -213,7 +213,7 @@ struct WorktreeMenuTests {
         #expect(count.text.isEmpty)
         #expect(count.color == .systemOrange)
         #expect(count.icon != nil)
-        #expect(WorktreeMenu.choice(for: facts, isCurrent: false) {}.help == fixLogin.path + "\nCan't list uncommitted files: fatal: index file corrupt")
+        #expect(WorktreeMenu.choice(for: facts, isCurrent: false) {}.help == fixLogin.path + "\nCan't list changed files: fatal: index file corrupt")
     }
 
     // MARK: What's known

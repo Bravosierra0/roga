@@ -59,10 +59,10 @@ extension SubmodulePanelTests {
         #expect(try submodule(behind: 3).subtitle == "52e8a1b0 · 3 behind what's recorded")
         #expect(try submodule(ahead: 2).subtitle == "52e8a1b0 · 2 new commits")
         #expect(try submodule(ahead: 1).subtitle == "52e8a1b0 · 1 new commit")
-        #expect(try submodule(files: 2).subtitle == "52e8a1b0 · 2 uncommitted files")
-        #expect(try submodule(files: 1).subtitle == "52e8a1b0 · 1 uncommitted file")
+        #expect(try submodule(files: 2).subtitle == "52e8a1b0 · 2 changed files")
+        #expect(try submodule(files: 1).subtitle == "52e8a1b0 · 1 changed file")
         #expect(try submodule(ahead: 2, behind: 3).subtitle == "52e8a1b0 · 2 new, 3 behind what's recorded")
-        #expect(try submodule(ahead: 2, files: 1).subtitle == "52e8a1b0 · 2 new commits, 1 uncommitted file")
+        #expect(try submodule(ahead: 2, files: 1).subtitle == "52e8a1b0 · 2 new commits, 1 changed file")
         #expect(try submodule(checkedOut: nil).subtitle == "not checked out")
 
         var missing = try submodule()
@@ -135,7 +135,7 @@ extension SubmodulePanelTests {
         let work = try await worktree(world)
         let listed = try await openSection(work)
 
-        #expect(listed.subtitle == "\(short(world.commits[4])) · 2 uncommitted files")
+        #expect(listed.subtitle == "\(short(world.commits[4])) · 2 changed files")
         #expect(listed.counts == (ahead: 0, behind: 0, files: 2))
     }
 

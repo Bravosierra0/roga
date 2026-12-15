@@ -436,7 +436,7 @@ private struct ChangesMenuItems: View {
     }
 
     var body: some View {
-        Button(isJJ ? "Go to Working Copy" : "Go to Uncommitted Changes") {
+        Button(isJJ ? "Go to Working Copy" : "Go to Changes") {
             repository?.goToChanges()
         }
         .keyboardShortcut(RepositoryCommands.goToChangesShortcut)

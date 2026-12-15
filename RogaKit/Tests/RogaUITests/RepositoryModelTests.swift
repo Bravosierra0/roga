@@ -574,7 +574,7 @@ struct RepositoryModelTests {
 
         let row = model.rowContent(0)
         #expect(row.isWorkingTree)
-        #expect(row.subject == "2 uncommitted files")
+        #expect(row.subject == "2 changed files")
         #expect(row.shortID.isEmpty)
         let lanes = try #require(row.lanes)
         #expect(lanes.lines.count == 1)
@@ -600,7 +600,7 @@ struct RepositoryModelTests {
         let (model, repository) = try await modelOfACopy()
         try write("new\n", to: "new.txt", in: repository)
         await model.appear()
-        #expect(model.rowContent(0).subject == "1 uncommitted file")
+        #expect(model.rowContent(0).subject == "1 changed file")
     }
 
     @Test func selectingTheRowShowsItsFiles() async throws {
@@ -675,7 +675,7 @@ struct RepositoryModelTests {
         #expect(model.hasWorkingTreeRow)
         #expect(model.statusFailure?.contains("index file smaller than expected") == true)
         let row = model.rowContent(0)
-        #expect(row.subject == "Can't list uncommitted files")
+        #expect(row.subject == "Can't list changed files")
         #expect(row.isWorkingTree)
         #expect(row.isWarning)
 

@@ -340,12 +340,7 @@ extension RepositoryModel {
                 isWarning: true
             )
         }
-        let count = worktree.facts.uncommittedFiles
-        let files = switch count {
-        case 0: "No uncommitted files"
-        case 1: "1 uncommitted file"
-        default: "\(count.formatted()) uncommitted files"
-        }
+        let files = Self.filesTitle(worktree.facts.uncommittedFiles)
         let isWarning = unfinished?.hasConflicts == true
         return CommitRowContent(
             shortID: "",
@@ -368,7 +363,7 @@ extension RepositoryModel {
     private func workingCopyContent(_ workspace: JJWorkspace?, of worktree: LiveWorktree, isOwn: Bool) -> CommitRowContent {
         if worktree.facts.statusFailure != nil { return uncommittedContent(worktree) }
         var files = switch worktree.facts.uncommittedFiles {
-        case 0: "no changed files"
+        case 0: "no changes"
         case 1: "1 changed file"
         default: "\(worktree.facts.uncommittedFiles.formatted()) changed files"
         }

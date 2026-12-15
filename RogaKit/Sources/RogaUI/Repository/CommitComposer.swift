@@ -321,14 +321,14 @@ final class CommitComposer {
     }
 
     /// What the box says while it's empty: the working copy's description in
-    /// a jj workspace, which Commit keeps, and otherwise which files the
-    /// message is for, which Commit's words leave out in a narrow row.
+    /// a jj workspace, which Commit keeps, and otherwise what to write and how
+    /// many files it covers, which Commit's words leave out in a narrow row.
     var placeholder: String {
         guard isJJWorkspace else {
             guard stoppedWork == nil, !isAmending, let loaded = changes.loaded, loaded.fileCount > 0 else { return "Message" }
             let staged = loaded.staged.count
             let count = staged > 0 ? staged : loaded.fileCount
-            return "Message for \(count.formatted()) \(staged > 0 ? "staged " : "")\(count == 1 ? "file" : "files")"
+            return "Describe the changes in \(count.formatted()) \(staged > 0 ? "staged " : "")\(count == 1 ? "file" : "files")"
         }
         let description = workingCopyDescription().trimmingCharacters(in: .whitespacesAndNewlines)
         return description.isEmpty ? "Description" : description

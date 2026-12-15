@@ -99,7 +99,7 @@ nonisolated extension Submodule {
             default: parts.append("\(ahead.formatted()) new, \(behind.formatted()) behind what's recorded")
             }
         }
-        if let files = change.filesInside, files > 0 { parts.append(counted(files, "uncommitted file")) }
+        if let files = change.filesInside, files > 0 { parts.append(counted(files, "changed file")) }
         return parts.isEmpty ? "as recorded" : parts.joined(separator: ", ")
     }
 
