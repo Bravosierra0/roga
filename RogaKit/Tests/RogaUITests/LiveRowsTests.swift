@@ -147,6 +147,8 @@ struct LiveRowsTests {
         #expect(two.subject == "2 uncommitted files, 1 staged")
         #expect(two.badges.map(\.title) == ["two"])
         #expect(two.badges.map(\.kind) == [.branch])
+        // Dashed, since the row isn't a commit.
+        #expect(two.badges.map(\.namesWorktree) == [true])
         #expect(two.dot == .hollow)
         #expect(model.workingTreeRow == nil)
 
@@ -160,8 +162,9 @@ struct LiveRowsTests {
         #expect(model.otherWorktree(atRow: 2) == nil)
     }
 
-    /// This worktree's row has its branch's badge filled, with no ring around
-    /// its dot, and is the only one whose changes the panels show.
+    /// This worktree's row has no badge, since the commit its line runs to has
+    /// the branch's, filled. Its dot has no ring, and it's the only row whose
+    /// changes the panels show.
     @Test func thisWorktreesRowIsAmongThem() async throws {
         var (model, worktrees) = try await makeModel(branches: ["one"])
         worktrees[1].facts.uncommittedFiles = 1
@@ -171,8 +174,11 @@ struct LiveRowsTests {
         #expect(model.workingTreeRow == 0)
         let own = model.rowContent(0)
         #expect(own.subject == "3 uncommitted files, 2 staged")
-        #expect(own.badges.map(\.kind) == [.currentBranch])
+        #expect(own.badges.isEmpty)
         #expect(!own.isCurrent)
+        let head = try #require((model.rowOffset..<model.rowCount).first { model.rowContent($0).isCurrent })
+        #expect(model.rowContent(head).badges.filter { $0.kind == .currentBranch }.map(\.namesWorktree) == [false])
+        #expect(model.rowContent(1).badges.map(\.namesWorktree) == [true])
         #expect(model.otherWorktree(atRow: 0) == nil)
     }
 
@@ -195,6 +201,7 @@ struct LiveRowsTests {
         let row = model.rowContent(0)
         #expect(row.dot == .small)
         #expect(row.badges.map(\.kind) == [.otherDetachedHead])
+        #expect(row.badges.map(\.namesWorktree) == [true])
         #expect(row.badges.first?.title == worktrees[detached].facts.worktree.title)
         #expect(model.agentWords(atRow: 0)?.words == "Run the tests")
         #expect(row.subject?.hasPrefix("Claude Code is working") == true)
@@ -269,7 +276,7 @@ struct LiveRowsTests {
         #expect(second.selectedRows == [2])
         #expect(second.selectedChanges.isSelected)
         #expect(second.uncommittedFiles == 4)
-        #expect(second.rowContent(2).badges.map(\.kind) == [.currentBranch])
+        #expect(second.rowContent(2).badges.isEmpty)
         #expect(second.rowContent(0).badges.map(\.kind) == [.branch])
         let version = second.history?.refs
         await second.load()

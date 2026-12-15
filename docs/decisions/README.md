@@ -183,5 +183,6 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [173](0173-install-the-roga-command-without-administrator-rights.md) | Install the `roga` command without administrator rights | Accepted |
 | [174](0174-stop-making-claude-codes-worktrees-jj-workspaces.md) | Stop making Claude Code's worktrees jj workspaces | Accepted |
 | [175](0175-float-the-commit-message-over-a-graph-beside-the-review.md) | Float the commit message over a graph beside the review | Rows for every busy worktree added above the commits, and the refs opened from the branch's name, by [176](0176-a-row-in-history-for-every-busy-worktree-in-place-of-the-tabs.md) |
-| [176](0176-a-row-in-history-for-every-busy-worktree-in-place-of-the-tabs.md) | A row in history for every busy worktree, in place of the tabs | Accepted |
+| [176](0176-a-row-in-history-for-every-busy-worktree-in-place-of-the-tabs.md) | A row in history for every busy worktree, in place of the tabs | Badges on the worktrees' rows changed by [178](0178-dash-a-worktree-rows-branch-and-leave-it-off-this-ones.md) |
 | [177](0177-open-a-worktree-on-its-changes-or-its-commit.md) | Open a worktree on its changes, or the commit it's on | Accepted |
+| [178](0178-dash-a-worktree-rows-branch-and-leave-it-off-this-ones.md) | Dash a worktree row's branch, and leave it off this one's | Accepted |

@@ -456,7 +456,7 @@ final class CommitCellView: NSView {
         NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5).fill()
         (isHovered ? look.text : look.edge).setStroke()
         let edge = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 4.5, yRadius: 4.5)
-        if badge.kind == .mark { edge.setLineDash([2, 2], count: 2, phase: 0) }
+        if badge.kind == .mark || badge.namesWorktree { edge.setLineDash([2, 2], count: 2, phase: 0) }
         edge.stroke()
 
         var textX = rect.minX + padding

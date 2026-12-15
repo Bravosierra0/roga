@@ -311,18 +311,22 @@ extension RepositoryModel {
     private var namesWorktrees: Bool { liveWorktrees.count > 1 && fileScope == nil }
 
     /// A worktree's badge on its row: its branch's, in the color it has in
-    /// history, or where its detached `HEAD` is.
+    /// history, or where its detached `HEAD` is, with a dashed edge. The row
+    /// of the worktree in the window has none, because the commit its line
+    /// runs to has the branch's filled badge and the ring (decision 178). A
+    /// jj workspace's badge is its name, which no commit has.
     private func badge(of worktree: Worktree, isOwn: Bool) -> CommitRowContent.Badge? {
         if let workspace = worktree.jjWorkspace {
             return CommitRowContent.Badge(title: workspace + "@", kind: isOwn ? .currentWorkspace : .workspace)
         }
+        guard !isOwn else { return nil }
         guard let branch = worktree.branch else {
             guard worktree.head != nil else { return nil }
-            return CommitRowContent.Badge(title: worktree.title, kind: isOwn ? .detachedHead : .otherDetachedHead)
+            return CommitRowContent.Badge(title: worktree.title, kind: .otherDetachedHead, namesWorktree: true)
         }
         let upstream = history?.refs.refs.first { $0.name == branch }?.upstream
         let tracks = upstream.flatMap { upstream in history?.refs.refs.contains { $0.name == upstream } == true ? upstream : nil }
-        return CommitRowContent.Badge(title: Ref.shortName(branch), kind: isOwn ? .currentBranch : .branch, refName: branch, tracks: tracks)
+        return CommitRowContent.Badge(title: Ref.shortName(branch), kind: .branch, refName: branch, tracks: tracks, namesWorktree: true)
     }
 
     /// What a git worktree's row says about its uncommitted files.

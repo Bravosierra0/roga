@@ -69,6 +69,10 @@ public struct CommitRowContent: Hashable {
         /// remote's bookmark as `name@remote` and says bookmark for branch
         /// (decision 143).
         public var isJJ = false
+        /// Whether it names the worktree whose row it's on rather than a ref,
+        /// which draws its edge dashed, since that row's work isn't a commit
+        /// yet (decision 178).
+        public var namesWorktree = false
 
         /// A bookmark jj has in a state git's branches can't be in.
         public enum JJBookmarkMark: Hashable {
@@ -111,7 +115,8 @@ public struct CommitRowContent: Hashable {
             tracks: String? = nil,
             tracked: Set<String> = [],
             jjBookmark: JJBookmarkMark? = nil,
-            isJJ: Bool = false
+            isJJ: Bool = false,
+            namesWorktree: Bool = false
         ) {
             self.title = title
             self.kind = kind
@@ -122,6 +127,7 @@ public struct CommitRowContent: Hashable {
             self.tracked = tracked
             self.jjBookmark = jjBookmark
             self.isJJ = isJJ
+            self.namesWorktree = namesWorktree
         }
 
         /// The same badge in the colors of its remotes, in the order they take
