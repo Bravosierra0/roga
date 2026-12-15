@@ -354,6 +354,57 @@ struct RepositoryModelTests {
         return document.storage.string.split(separator: "\n").map(String.init)
     }
 
+    // MARK: Opening
+
+    /// A worktree the window shows for the first time opens on its changes,
+    /// once history has loaded.
+    @Test func opensOnItsChanges() async throws {
+        let (model, repository) = try await modelOfACopy()
+        try write("new\n", to: "new.txt", in: repository)
+        await model.appear()
+        #expect(model.history?.isComplete == true)
+        #expect(model.selectedRows == [0])
+        #expect(model.selectedChanges.isSelected)
+        await model.selectedChanges.loading?.value
+        #expect(model.selectedFile.file?.path == "new.txt")
+    }
+
+    /// With nothing uncommitted, nothing is selected.
+    @Test func aCleanWorktreeOpensOnNothing() async throws {
+        let (model, _) = try await modelOfACopy()
+        await model.appear()
+        #expect(model.selectedRows.isEmpty)
+        #expect(!model.selectedChanges.isSelected)
+        #expect(model.selectedCommit.subject == nil)
+    }
+
+    /// A commit someone asked for before history had loaded stays selected.
+    @Test func aCommitSelectedFirstStays() async throws {
+        let (model, repository) = try await modelOfACopy()
+        try write("new\n", to: "new.txt", in: repository)
+        let head = try #require(try await model.session.refs(in: repository).head)
+        model.select(commit: head)
+        await model.appear()
+        #expect(!model.selectedChanges.isSelected)
+        #expect(model.selectedCommit.id == head)
+        #expect(model.selectedRow.flatMap(model.commit(atRow:)) == head)
+    }
+
+    /// It only opens on its changes once: loading history again later leaves
+    /// the selection alone.
+    @Test func opensOnItsChangesOnce() async throws {
+        let (model, repository) = try await modelOfACopy()
+        await model.appear()
+        model.selectRow(0)
+        let commit = model.selectedCommit.id
+        try write("new\n", to: "new.txt", in: repository)
+        model.reload()
+        await model.appear()
+        #expect(model.hasWorkingTreeRow)
+        #expect(!model.selectedChanges.isSelected)
+        #expect(model.selectedCommit.id == commit)
+    }
+
     // MARK: Changes on disk
 
     @Test func looksAgainWhenItsFilesChangeOnDisk() async throws {

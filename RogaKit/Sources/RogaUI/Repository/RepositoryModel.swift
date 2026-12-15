@@ -134,7 +134,9 @@ final class RepositoryModel {
     /// The row a blame should scroll to the top of its view when the version
     /// that's about to be selected shows.
     @ObservationIgnored private var nextBlameTopRow: Int?
-    private(set) var selectedRows = IndexSet()
+    private(set) var selectedRows = IndexSet() {
+        didSet { if !selectedRows.isEmpty { opensOnChanges = false } }
+    }
     /// The commit history marks while the panels show what it's the base of, such
     /// as a branch's merge base or the commit a stash was made on, and what the
     /// mark says.
@@ -433,6 +435,11 @@ final class RepositoryModel {
     /// Whether the row for uncommitted changes should be selected once it's there,
     /// as after undoing a commit that left no row behind.
     @ObservationIgnored private var selectsChangesWhenTheyShow = false
+    /// Whether the row for uncommitted changes is selected once history has
+    /// loaded, because the window is showing the worktree for the first time.
+    /// Selecting a row before then, or taking another worktree's history,
+    /// which selects one, leaves it at that.
+    @ObservationIgnored private var opensOnChanges = true
     /// The check that Roga becoming active started, which a newer one replaces.
     @ObservationIgnored private(set) var check: Task<Void, Never>?
     /// What changed on disk that the next look reads.
@@ -787,9 +794,22 @@ final class RepositoryModel {
             async let branchStatus: Void = branch.refresh()
             await load()
             await status
+            openOnChanges()
             await branchStatus
         }
         if !Task.isCancelled { branch.fetchByItself() }
+    }
+
+    /// Selects the row for uncommitted changes, if there is one, the first time
+    /// the worktree shows. It waits until history has loaded, so that listing
+    /// the files and reading the first one's diff don't hold up the graph, which
+    /// takes about a second for all of Linux. A commit selected meanwhile stays
+    /// (decision 177).
+    private func openOnChanges() {
+        guard opensOnChanges, !Task.isCancelled, loaded == loadRequest else { return }
+        opensOnChanges = false
+        guard selectedCommit.subject == nil, !selectedChanges.isSelected else { return }
+        selectWorkingTreeRow()
     }
 
     /// Fetches, if it's been long enough, because Roga became active (decision
@@ -1486,6 +1506,7 @@ final class RepositoryModel {
         topRowLimit = other.topRowLimit
         showRows(of: history)
         phase = .ready
+        opensOnChanges = false
         if let row = workingTreeRow {
             selectRow(row)
         } else if let head = history.refs.head {
