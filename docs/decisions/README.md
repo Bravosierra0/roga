@@ -116,7 +116,7 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [106](0106-offer-the-signing-keys-this-mac-has.md) | Offer the signing keys this Mac has | The keys' popover drawn as a card by [139](0139-draw-the-branch-rows-popovers-as-rogas-own-cards.md) |
 | [107](0107-trust-your-own-ssh-key-from-the-signature-line.md) | Trust your own SSH key from the Signature line | Accepted |
 | [108](0108-make-a-signing-key-and-say-which-signing-programs-are-here.md) | Make a signing key, and say which signing programs are here | New Key's popover drawn as a card by [139](0139-draw-the-branch-rows-popovers-as-rogas-own-cards.md) |
-| [109](0109-keep-the-signature-line-in-place-and-let-checking-be-turned-off.md) | Keep the Signature line in place, and let checking be turned off | Partly superseded by [110](0110-line-up-settings-rows-on-their-middle-and-give-git-fewer-sections.md) |
+| [109](0109-keep-the-signature-line-in-place-and-let-checking-be-turned-off.md) | Keep the Signature line in place, and let checking be turned off | Partly superseded by [110](0110-line-up-settings-rows-on-their-middle-and-give-git-fewer-sections.md), and where the key goes changed by [179](0179-put-the-signing-key-at-the-end-of-the-signature-line.md) |
 | [110](0110-line-up-settings-rows-on-their-middle-and-give-git-fewer-sections.md) | Line up Settings' rows on their middle, and give Git fewer sections | Its lines between rows and under headings, and the room around them, replaced by space, and most headings removed, by [129](0129-separate-settings-with-space-and-let-a-setting-lead-its-group.md) |
 | [111](0111-open-popovers-on-the-press-as-menus-do.md) | Open popovers on the press, as menus do | Accepted |
 | [112](0112-let-the-house-be-turned-off-in-settings.md) | Let the house be turned off in Settings | Its words moved after the branch, with the counts beside Fetch, by [124](0124-put-pull-and-push-beside-fetch.md) |
@@ -186,3 +186,4 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [176](0176-a-row-in-history-for-every-busy-worktree-in-place-of-the-tabs.md) | A row in history for every busy worktree, in place of the tabs | Badges on the worktrees' rows changed by [178](0178-dash-a-worktree-rows-branch-and-leave-it-off-this-ones.md) |
 | [177](0177-open-a-worktree-on-its-changes-or-its-commit.md) | Open a worktree on its changes, or the commit it's on | Accepted |
 | [178](0178-dash-a-worktree-rows-branch-and-leave-it-off-this-ones.md) | Dash a worktree row's branch, and leave it off this one's | Accepted |
+| [179](0179-put-the-signing-key-at-the-end-of-the-signature-line.md) | Put the signing key at the end of the Signature line | Accepted |
