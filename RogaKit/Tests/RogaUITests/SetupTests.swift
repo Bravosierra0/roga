@@ -569,7 +569,7 @@ struct SetupModelTests {
 
         let found: [(kind: AgentKind, version: String)] = [(.claude, "2.1.318"), (.codex, "0.166.0")]
         #expect(SetupWords.chosenAgents(found: found, usable: [.claude, .codex], defaultAgent: .claude) == .init(mark: .ok, value: "Claude Code 2.1.318 and Codex 0.166.0", detail: "Claude Code is the default."))
-        #expect(SetupWords.chosenAgents(found: found, usable: [], defaultAgent: .claude) == .init(mark: .off, value: "Not used", detail: "Agent commands and the Generate button are hidden."))
+        #expect(SetupWords.chosenAgents(found: found, usable: [], defaultAgent: .claude) == .init(mark: .off, value: "Not used", detail: "Agent commands and the Describe button are hidden."))
         #expect(SetupWords.chosenAgents(found: [], usable: [], defaultAgent: nil).value == "None found")
     }
 

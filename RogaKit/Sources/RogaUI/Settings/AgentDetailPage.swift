@@ -10,8 +10,8 @@ import SwiftUI
 /// Claude Code's, Codex's or OpenCode's own page, under Agents: which copy
 /// Roga runs, its model and effort, and a test run (decisions 41 and 89).
 /// OpenCode has no effort Roga sets (decision 164). The model and
-/// effort are the same ones the Generate popover shows. Its hooks are on the
-/// Agents page, under Status, and the exact command shows in the Generate
+/// effort are the same ones the Describe popover shows. Its hooks are on the
+/// Agents page, under Status, and the exact command shows in the Describe
 /// popover.
 struct AgentDetailPage: View {
     let kind: AgentKind
@@ -41,7 +41,7 @@ struct AgentDetailPage: View {
             }
             if kind.takesEffort {
                 SettingsLeadGroup {
-                    SettingsRow(title: "Reasoning effort", help: "How much the model reasons before it answers. Also in the Generate popover.") {
+                    SettingsRow(title: "Reasoning effort", help: "How much the model reasons before it answers. Also in the Describe popover.") {
                         AgentEffortControl(kind: kind)
                     }
                 }
@@ -55,8 +55,8 @@ struct AgentDetailPage: View {
     /// by their provider, and its effort is part of the name.
     static func modelHelp(_ kind: AgentKind) -> String {
         switch kind {
-        case .claude, .codex: "Used for Generate, Resolve and Fix. Also in the Generate popover."
-        case .opencode: "Used for Generate, Resolve and Fix. Type it as provider/model, such as anthropic/claude-haiku-4-5."
+        case .claude, .codex: "Used for Describe, Resolve and Fix. Also in the Describe popover."
+        case .opencode: "Used for Describe, Resolve and Fix. Type it as provider/model, such as anthropic/claude-haiku-4-5."
         }
     }
 
@@ -311,15 +311,15 @@ enum CustomAgentWords {
     static func terminal(_ command: String) -> [TerminalLine] {
         let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
         let program = ProgramCommand(CommitMessageCommand.shell, trimmed.isEmpty ? ["-c", "…"] : ["-c", trimmed])
-        return [.comment("Instructions and staged diff supplied via standard input"), .program(program)]
+        return [.comment("Instructions and diff supplied via standard input"), .program(program)]
     }
 
-    /// Asks before deleting a custom agent, and says what Generate, Resolve
+    /// Asks before deleting a custom agent, and says what Describe, Resolve
     /// and Fix run instead when it's the default.
     static func deleteDialog(_ custom: CustomAgent, agents: AgentProvider, cancel: @escaping () -> Void, delete: @escaping () -> Void) -> DialogContent {
         let isDefault = agents.defaultAgent == .custom(custom.id)
         let next = agents.availableAgents.first { $0 != .custom(custom.id) }.flatMap(agents.named)
-        let instead = isDefault ? (next.map { " Generate, Resolve and Fix will use \($0.name)." } ?? " Generate, Resolve and Fix will be hidden until another agent is available.") : ""
+        let instead = isDefault ? (next.map { " Describe, Resolve and Fix will use \($0.name)." } ?? " Describe, Resolve and Fix will be hidden until another agent is available.") : ""
         return DialogContent(
             id: "deleteCustomAgent-\(custom.id)",
             title: "Delete \(custom.shownName)?",
@@ -369,7 +369,7 @@ struct AgentTestResult: View {
         Group {
             switch state {
             case .idle:
-                Text("Generate a commit message from a sample diff in a temporary folder.")
+                Text("Describe a sample diff in a temporary folder.")
                     .foregroundStyle(SettingsColors.note)
             case .running:
                 HStack(spacing: 7) {
@@ -404,7 +404,7 @@ struct AgentTestResult: View {
 
 /// One run of Run a Test on an agent's page: the agent writes a message for
 /// a small sample diff, in a temporary folder of its own, with what's chosen
-/// for it, so that someone can see it works before relying on Generate.
+/// for it, so that someone can see it works before relying on Describe.
 @MainActor @Observable
 final class AgentTestRun {
     enum State: Equatable {
@@ -417,7 +417,7 @@ final class AgentTestRun {
     private(set) var state = State.idle
     @ObservationIgnored private var task: Task<Void, Never>?
     /// Watches for Roga quitting while the agent runs, as `MessageGenerators`
-    /// does for Generate, since the agent's process group would outlive Roga.
+    /// does for Describe, since the agent's process group would outlive Roga.
     @ObservationIgnored private var termination: (any NSObjectProtocol)?
 
     var isRunning: Bool { state == .running }
@@ -509,7 +509,7 @@ final class AgentTestRun {
         let seconds = Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
         let numbers = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
         let count = (1...numbers.count).contains(lines) ? numbers[lines - 1] : String(lines)
-        return ("Generated in \(String(format: "%.1f", seconds)) s", "\(count)-line commit message from a sample diff.")
+        return ("Written in \(String(format: "%.1f", seconds)) s", "\(count)-line commit message from a sample diff.")
     }
 
     /// The lines of a message that have something on them.

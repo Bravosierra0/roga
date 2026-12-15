@@ -23,7 +23,7 @@ struct DiffPanel: View {
     /// Shows who last changed each line of the file, in its history, or nil
     /// for a panel that has no Diff and Blame switch, as one tested on its own.
     var blame: (() -> Void)?
-    /// The agents, for asking the one Generate runs to resolve a file's
+    /// The agents, for asking the one Describe runs to resolve a file's
     /// conflicts (decision 60). A view that's tested on its own has none.
     @Environment(AgentProvider.self) private var agents: AgentProvider?
     /// Whether the header has room for the file's path beside the search box.
@@ -278,7 +278,7 @@ struct DiffPanel: View {
         return (setup, conflicts.left)
     }
 
-    /// Resolve after Claude's icon, or whichever agent Generate runs
+    /// Resolve after Claude's icon, or whichever agent Describe runs
     /// (decisions 60 and 160).
     @ViewBuilder private func agentButton(_ changes: SelectedChanges, setup: GenerationSetup, left: Int) -> some View {
         if let worktree {
@@ -577,7 +577,7 @@ private struct ConflictFileMenu: View {
     let file: DiffFile
     let sides: ConflictSides
     let worktree: String?
-    /// Asking the agent Generate runs, with what the item says, when it can be asked.
+    /// Asking the agent Describe runs, with what the item says, when it can be asked.
     let agent: (title: String, ask: () -> Void)?
     let keep: (ConflictSide) -> Void
     let putBack: () -> Void

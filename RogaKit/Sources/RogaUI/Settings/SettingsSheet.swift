@@ -105,9 +105,9 @@ enum SettingsGroup: CaseIterable {
         case .identity:
             "Used by all repositories unless overridden. Saved in ~/.gitconfig."
         case .agents:
-            "Generate, Resolve and Fix use the default agent with tools turned off. Their input is sent to the agent's provider."
+            "Describe, Resolve and Fix use the default agent with tools turned off. Their input is sent to the agent's provider."
         case .generate:
-            "How Generate writes a commit message with the default agent."
+            "How Describe writes a commit message with the default agent."
         case .agentStatus:
             "Shows what Claude Code, Codex and OpenCode are doing as marks in the sidebar, reported through their hooks or OpenCode's server."
         default:
@@ -268,7 +268,7 @@ enum SettingsItem: CaseIterable {
         case .foldsDescriptions:
             "Show only a commit's subject until you click to expand its description."
         case .defaultAgent:
-            "Generate, Resolve and Fix run this agent."
+            "Describe, Resolve and Fix run this agent."
         case .instructions:
             "How the agent should write the message, sent with every request."
         case .checksForUpdates:
@@ -336,9 +336,9 @@ enum SettingsItem: CaseIterable {
         case .fetchesByItself: ["Fetching", "remote"]
         case .keepsCommitGraphCurrent: ["Large repositories", "performance"]
         case .instructions: ["Restore Defaults", "prompt", "commit message"]
-        case .usesAgents: ["Claude Code", "Codex", "Generate", "Resolve", "Fix", "Turn off", "sidebar"]
+        case .usesAgents: ["Claude Code", "Codex", "Describe", "Generate", "Resolve", "Fix", "Turn off", "sidebar"]
         case .agentList: ["Rescan", "executable", "program", "PATH", "model", "effort", "Run Test", "Add Custom Agent", "command", "Ollama", "local model"]
-        case .defaultAgent: ["Claude Code", "Codex", "Generate", "Resolve", "Fix", "conflicts", "commit message"]
+        case .defaultAgent: ["Claude Code", "Codex", "Describe", "Generate", "Resolve", "Fix", "conflicts", "commit message"]
         case .hooks: ["Install", "Remove", "roga-hooks", "plugin", "Claude Code", "Codex", "Agent status", "sidebar"]
         case .marksLegend: ["Working", "Finished", "Waiting", "approval", "response", "sidebar"]
         default: []

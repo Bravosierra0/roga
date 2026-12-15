@@ -29,7 +29,7 @@ struct CommitMessagePromptTests {
             <context-0123456789abcdef>
             Repository: roga
             Branch: tm/agents
-            Staged: 4 files, +17 -8
+            Changed: 4 files, +17 -8
             M  Sources/App.swift  +12 -3
             R  Sources/Old.swift -> Sources/New.swift  +1 -1
             M  Package.resolved  +4 -4 (lockfile, not shown)
@@ -58,7 +58,7 @@ struct CommitMessagePromptTests {
     @Test func leavesOutBlocksWithNothingInThem() {
         let request = CommitMessageRequest(worktree: "/repository", changes: changes, draft: " \n ")
         let input = CommitMessagePrompt.input(for: request, token: "aaaaaaaaaaaaaaaa")
-        #expect(input.hasPrefix("<context-aaaaaaaaaaaaaaaa>\nStaged: 4 files, +17 -8\n"))
+        #expect(input.hasPrefix("<context-aaaaaaaaaaaaaaaa>\nChanged: 4 files, +17 -8\n"))
         #expect(!input.contains("recent-commits"))
         #expect(!input.contains("<draft"))
         #expect(!input.contains("Repository:") && !input.contains("Branch:"))
@@ -76,10 +76,10 @@ struct CommitMessagePromptTests {
         let listOnly = CommitMessageInput(files: [.init(path: "a.txt", status: "M", added: 1, deleted: 0, note: "too long, not shown")], patch: "", isCut: true)
         let input = CommitMessagePrompt.input(for: CommitMessageRequest(worktree: "/r", changes: listOnly), token: "aaaaaaaaaaaaaaaa")
         #expect(input.contains("<diff-aaaaaaaaaaaaaaaa>\n[The diff is too long to show, so the list of files in the context block is all there is.]\n</diff-"))
-        #expect(input.contains("Staged: 1 file, +1 -0\nM  a.txt  +1 -0 (too long, not shown)\n"))
+        #expect(input.contains("Changed: 1 file, +1 -0\nM  a.txt  +1 -0 (too long, not shown)\n"))
 
         let nothing = CommitMessageInput(files: [], patch: "")
-        #expect(CommitMessagePrompt.input(for: CommitMessageRequest(worktree: "/r", changes: nothing), token: "a").contains("[Nothing is staged.]"))
+        #expect(CommitMessagePrompt.input(for: CommitMessageRequest(worktree: "/r", changes: nothing), token: "a").contains("[Nothing has changed.]"))
     }
 
     @Test func keepsLongListsShort() {
@@ -89,7 +89,7 @@ struct CommitMessagePromptTests {
         let input = CommitMessagePrompt.input(for: request, token: "aaaaaaaaaaaaaaaa")
         #expect(input.contains("A  file300.txt  +1 -0\n[50 more files not listed]\n"))
         #expect(!input.contains("file301.txt"))
-        #expect(input.contains("Staged: 350 files, +350 -0"), "the totals count every file")
+        #expect(input.contains("Changed: 350 files, +350 -0"), "the totals count every file")
         let recent = input.split(separator: "<recent-commits-aaaaaaaaaaaaaaaa>\n").last?.split(separator: "\n</recent-commits").first
         #expect((recent?.utf8.count ?? .max) <= 4096)
         #expect(input.contains("Subject number 1 that"))
@@ -131,8 +131,8 @@ struct CommitMessagePromptTests {
     }
 
     @Test func theTaskNamesTheBlocksToRead() {
-        #expect(CommitMessagePrompt.task(hasDraft: false) == "Write the commit message for the staged changes in the diff block.")
-        #expect(CommitMessagePrompt.task(hasDraft: true) == "Write the commit message for the staged changes in the diff block, starting from the author's draft in the draft block.")
+        #expect(CommitMessagePrompt.task(hasDraft: false) == "Write the commit message for the changes in the diff block.")
+        #expect(CommitMessagePrompt.task(hasDraft: true) == "Write the commit message for the changes in the diff block, starting from the author's draft in the draft block.")
     }
 
     /// A jj change has no staging area, so the agent is asked for its

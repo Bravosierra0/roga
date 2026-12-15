@@ -121,7 +121,7 @@ final class CommitComposer {
     private(set) var isAmending = false
     /// Whether Amend is still reading the message of the commit `HEAD` is on.
     /// Until that message is in the box, the box holds the draft for a new
-    /// commit, so Generate waits rather than rewrite the wrong message.
+    /// commit, so Describe waits rather than rewrite the wrong message.
     private(set) var isReadingAmendedMessage = false
     private(set) var phase = Phase.idle
     /// Whether committing has taken long enough to say what it's waiting for.
@@ -135,7 +135,7 @@ final class CommitComposer {
     /// The message of the commit a rebase stopped on, which the box shows as it is
     /// and can't change yet.
     private(set) var rebaseMessage = ""
-    /// Has an agent write the message, for the box's Generate button and the
+    /// Has an agent write the message, for the box's Describe button and the
     /// Changes menu (decision 41). It's another one once a box made for the
     /// worktree again has taken over the agent that was writing here.
     private(set) var generator: MessageGenerator
@@ -379,6 +379,18 @@ final class CommitComposer {
         return Action(title: buttonTitle, isEnabled: hasMessage && (hasSomethingToCommit || isAmending))
     }
 
+    /// Whether Commit stages everything before it commits, which it does with
+    /// nothing staged.
+    private var stagesFirst: Bool {
+        !isJJWorkspace && !isAmending && !isMerging && !isRebasing && changes.loaded?.staged.isEmpty == true
+    }
+
+    /// Whether the next commit takes every change, staged or not, so that an
+    /// agent describes them all (decision 186).
+    var commitsEverything: Bool {
+        stagesFirst && changes.loaded?.conflicted.isEmpty == true && hasSomethingToCommit
+    }
+
     /// Whether a commit would have anything in it: something staged, or with
     /// nothing staged, something that staging everything would stage. That
     /// leaves out a submodule that's behind what's recorded, and one with only
@@ -499,7 +511,7 @@ final class CommitComposer {
         let request = CommitRequest(message: message, amends: isAmending, skipsHooks: skippingHooks)
         // An agent's note is about the message, which is now on its way into a commit.
         generator.forget()
-        let stagesFirst = !isAmending && !isMerging && changes.loaded?.staged.isEmpty == true
+        let stagesFirst = stagesFirst
         let wasAmending = isAmending
         phase = .committing
         isSlow = false

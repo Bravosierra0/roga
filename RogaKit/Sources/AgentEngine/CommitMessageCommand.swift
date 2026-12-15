@@ -1,12 +1,12 @@
 import GitRunner
 
 /// The command that asks an agent for a commit message (decision 41). It's
-/// also what Settings and the Generate popover show, so what people see is
+/// also what Settings and the Describe popover show, so what people see is
 /// what runs (decision 29).
 ///
 /// The commands turn off everything the agent could do besides answer: its
 /// tools, the user's and the repository's hooks, plugins and MCP servers, and
-/// saving the session, as far as each agent lets them. Without that, a click on Generate would run the
+/// saving the session, as far as each agent lets them. Without that, a click on Describe would run the
 /// repository's hooks, and Roga's own hooks would show the run in the sidebar
 /// as an agent at work. The `ROGA_GENERATING` variable is a second guard: a hook
 /// inherits it, and Roga's hook helper drops its event when it sees it.
@@ -14,7 +14,7 @@ import GitRunner
 /// A worktree's own settings are left out too. `claude -p` never asks
 /// whether to trust a folder, so a repository's `.claude/settings.json`
 /// could otherwise run its `apiKeyHelper` or set variables that send the
-/// request elsewhere, just because someone pressed Generate in a clone.
+/// request elsewhere, just because someone pressed Describe in a clone.
 public enum CommitMessageCommand {
     /// The variable every run sets, which tells Roga's hook helper the run is
     /// Roga's own.
@@ -34,7 +34,7 @@ public enum CommitMessageCommand {
         worktree: String,
         style: String,
         hasDraft: Bool,
-        kind: CommitMessageInput.Kind = .staged
+        kind: CommitMessageInput.Kind = .commit
     ) -> ProgramCommand {
         command(
             for: agent,
@@ -127,7 +127,7 @@ public enum CommitMessageCommand {
     /// What keeps an OpenCode run small, since its command line has no flags
     /// for it: a rule that denies every tool, no settings from the
     /// repository, which could otherwise send the request elsewhere just
-    /// because someone pressed Generate in a clone, and none of Claude Code's
+    /// because someone pressed Describe in a clone, and none of Claude Code's
     /// instructions and skills, which OpenCode reads too. It doesn't look for
     /// an update while it writes.
     public static let openCodeEnvironment = [

@@ -8,7 +8,7 @@ import SwiftUI
 /// The menu commands for opening repositories and for their history.
 public struct RepositoryCommands: Commands {
     let list: RepositoryList
-    /// The agents that write commit messages, for Generate's commands.
+    /// The agents that write commit messages, for Describe's commands.
     let agents: AgentProvider
     @FocusedValue(\.selection) private var selection
     @FocusedValue(\.asksToClone) private var asksToClone
@@ -97,7 +97,7 @@ public struct RepositoryCommands: Commands {
     static let unstageAllShortcut = KeyboardShortcut("s", modifiers: [.shift, .option, .command])
     static let writeMessageShortcut = KeyboardShortcut("l")
     /// Has an agent write the message (decision 41), which pairs with Write
-    /// Commit Message's Command-L. The Generate button's tooltip shows it too.
+    /// Commit Message's Command-L. The Describe button's tooltip shows it too.
     static let generateMessageShortcut = KeyboardShortcut("l", modifiers: [.option, .command])
     static let commitShortcut = KeyboardShortcut(.return, modifiers: .command)
     static let commitAndPushShortcut = KeyboardShortcut(.return, modifiers: [.shift, .command])
@@ -373,7 +373,7 @@ public struct RepositoryCommands: Commands {
 }
 
 extension RepositoryCommands {
-    /// An agent in the Changes menu's Generate With (decision 41).
+    /// An agent in the Changes menu's Describe With (decision 41).
     struct GenerateWithItem: Equatable {
         var id: AgentID
         /// The agent and its model, as in "Claude Code · haiku". With the
@@ -383,11 +383,11 @@ extension RepositoryCommands {
         /// The agent's icon before its name (decision 165), or nil for a
         /// custom agent.
         var icon: Icon?
-        /// Whether it's the one Generate runs, which a checkmark shows.
+        /// Whether it's the one Describe runs, which a checkmark shows.
         var isCurrent: Bool
     }
 
-    /// What Generate With lists: each agent Roga can run, in the order
+    /// What Describe With lists: each agent Roga can run, in the order
     /// Settings lists them, custom ones last, or none while Roga uses no
     /// agents (decision 89).
     static func generateWithItems(_ agents: AgentProvider) -> [GenerateWithItem] {
@@ -508,12 +508,12 @@ private struct ChangesMenuItems: View {
     }
 
     @ViewBuilder private var generateItems: some View {
-        Button(isJJ ? "Describe with Agent" : "Generate Message") {
+        Button("Describe with Agent") {
             composer?.generator.generate(with: agents.generation())
         }
         .keyboardShortcut(RepositoryCommands.generateMessageShortcut)
         .disabled(!canGenerate || agents.defaultAgent == nil)
-        Menu(isJJ ? "Describe With" : "Generate With") {
+        Menu("Describe With") {
             // Choosing an agent makes it the default, and runs it.
             ForEach(RepositoryCommands.generateWithItems(agents), id: \.id) { item in
                 Toggle(isOn: Binding { item.isCurrent } set: { _ in

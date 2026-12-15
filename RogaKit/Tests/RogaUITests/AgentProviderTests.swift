@@ -4,7 +4,7 @@ import GitRunner
 import Testing
 @testable import RogaUI
 
-/// Finding the agents, writing the plugin, and what Generate would run, with
+/// Finding the agents, writing the plugin, and what Describe would run, with
 /// fake `claude` and `codex` programs in a `PATH` of their own, a temporary
 /// support folder and Codex folder, and defaults of the test's own.
 @Suite(.timeLimit(.minutes(1)))
@@ -170,7 +170,7 @@ struct AgentProviderTests {
         #expect(defaults.string(forKey: AgentPreferences.defaultAgentKey) == "codex")
         #expect(provider.defaultAgent == .known(.codex))
         #expect(provider.generation()?.id == .known(.codex))
-        // Generate With can still run the other agent it found.
+        // Describe With can still run the other agent it found.
         #expect(provider.generation(with: .known(.claude))?.id == .known(.claude))
     }
 
@@ -301,7 +301,7 @@ struct AgentProviderTests {
         #expect(command.environment == ["ROGA_GENERATING": "1"])
         #expect(command.arguments.prefix(8) == ["-p", "--safe-mode", "--setting-sources", "user", "--model", "haiku", "--effort", "low"])
         #expect(command == CommitMessageCommand.command(for: setup.agent, worktree: "/work/api", style: CommitMessagePrompt.defaultStyle, hasDraft: false))
-        #expect(setup.terminal(worktree: "/work/api", hasDraft: false) == [.comment("Staged diff supplied via standard input"), .program(command, showsPath: false)])
+        #expect(setup.terminal(worktree: "/work/api", hasDraft: false) == [.comment("Diff supplied via standard input"), .program(command, showsPath: false)])
     }
 
     @Test func aGenerationWithTheAgentsOwnDefaults() async throws {

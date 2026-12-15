@@ -1247,7 +1247,7 @@ private struct WorktreeRefRow<Clouds: View>: View {
     var body: some View {
         let words = row.worktree.cardWords
         HStack(spacing: RefIcon.gap) {
-            mark(words)
+            icon
                 .frame(width: RefIcon.width)
             HStack(spacing: 8) {
                 name
@@ -1288,11 +1288,11 @@ private struct WorktreeRefRow<Clouds: View>: View {
         .accessibilityActions { refMenuActions(menu) }
     }
 
-    /// What an agent is doing there, conflicts, or the icon of what it is.
-    @ViewBuilder private func mark(_ words: LiveRowWords?) -> some View {
-        if let mark = words?.mark {
-            AgentLineMark(mark: mark, animation: animation)
-        } else if row.worktree.hasConflicts {
+    /// Conflicts, or the icon of what it is. What an agent is doing there goes
+    /// beside its words, so that this column says the same kind of thing in
+    /// every row (decision 186).
+    @ViewBuilder private var icon: some View {
+        if row.worktree.hasConflicts {
             Icon.warning.image
                 .font(.system(size: 13))
                 .foregroundStyle(Palette.red)
@@ -1318,7 +1318,10 @@ private struct WorktreeRefRow<Clouds: View>: View {
             detail("Deleting…", .init(.secondary))
         } else if let words {
             let isWaiting = if case .waiting = words.state { true } else { false }
-            detail(words.words, isWaiting ? .init(AgentColors.warn) : words.mark == .failed ? .init(Palette.red) : .init(.secondary))
+            HStack(spacing: 5) {
+                if let mark = words.mark { AgentLineMark(mark: mark, animation: animation) }
+                detail(words.words, isWaiting ? .init(AgentColors.warn) : words.mark == .failed ? .init(Palette.red) : .init(.secondary))
+            }
         } else if let unfinished = facts.unfinished {
             detail(unfinished.title, unfinished.hasConflicts ? .init(Palette.red) : .init(.secondary))
         } else if facts.isStale {

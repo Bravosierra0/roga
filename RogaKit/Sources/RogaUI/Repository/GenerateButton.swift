@@ -2,8 +2,8 @@ import AgentEngine
 import IconUI
 import SwiftUI
 
-/// The Generate button in the row inside the message box (decisions 41 and
-/// 98). It says Generate with the agent's icon in front while the box is
+/// The Describe button in the row inside the message box (decisions 41, 98
+/// and 186). It says Describe with the agent's icon in front while the box is
 /// empty (decision 161), or the icon alone when the row is short of room, and
 /// Rewrite once the box has words for the agent to start from, with a chevron
 /// beside it that opens the agent popover, as a card over the button, for
@@ -115,7 +115,7 @@ struct GenerateButton<Choices: View>: View {
         // A card, as the branch row's popovers are (decision 139), over the
         // whole button and lined up with it, since the message box is near
         // the window's bottom. A press on either half while it's open is the
-        // button's: the chevron closes it, and Generate runs what was picked.
+        // button's: the chevron closes it, and Describe runs what was picked.
         .cardPopover(isPresented: $isChoosing, placement: .above) {
             choices()
         }
@@ -126,11 +126,11 @@ struct GenerateButton<Choices: View>: View {
 }
 
 extension GenerateButton {
-    /// What the main button says while the box is empty: Generate after the
+    /// What the main button says while the box is empty: Describe after the
     /// agent's icon, which is how it says which agent a click runs, since the
     /// popover is the only other place that says (decision 161).
     static func title(agent: NamedAgent) -> AgentWords {
-        AgentWords(agent, "Generate", named: "Generate with \(agent.shortName)")
+        AgentWords(agent, "Describe", named: "Describe with \(agent.shortName)")
     }
 
     /// What it says once the box has words, where the chevron beside it and its
@@ -138,13 +138,13 @@ extension GenerateButton {
     static var rewriteTitle: String { "Rewrite" }
 
     /// What the main button says: Rewrite once the box has words, and
-    /// otherwise Generate, each after the agent's icon, or the icon alone when
+    /// otherwise Describe, each after the agent's icon, or the icon alone when
     /// the row is short of room. In a jj workspace it says Describe, whatever's
     /// in the box, since the agent's words go on the change rather than in the
-    /// box (decision 157). A custom agent has no icon, so Generate and Describe
-    /// name it instead until the row is short of room, and Rewrite stays a word.
+    /// box (decision 157). A custom agent has no icon, so Describe names it
+    /// instead until the row is short of room, and Rewrite stays a word.
     static func title(agent: NamedAgent, rewrites: Bool, isCompact: Bool, describes: Bool = false) -> AgentWords {
-        let word = describes ? "Describe" : rewrites ? rewriteTitle : "Generate"
+        let word = rewrites && !describes ? rewriteTitle : "Describe"
         let named = rewrites && !describes ? rewriteTitle : "\(word) with \(agent.shortName)"
         guard isCompact else { return AgentWords(agent, word, named: named) }
         return AgentWords(icon: agent.icon, words: agent.icon == nil ? word : "", spoken: named)
@@ -159,30 +159,30 @@ extension GenerateButton {
         return 2 * BoxRow.padding + icon + words + 2 * chevronGap + 1 + BoxRow.chevronSize
     }
 
-    /// What the main button's tooltip says: why it can't run when nothing's
-    /// staged or a rebase has stopped, and otherwise what a click does. While
+    /// What the main button's tooltip says: why it can't run when there's
+    /// nothing to describe or a rebase has stopped, and otherwise what a click does. While
     /// the box is busy for a while, as when a commit is being made, it leaves
     /// out the shortcut, which can't run yet either.
     static func help(agent: NamedAgent, rewrites: Bool, readiness: MessageGenerator.Readiness, describes: Bool = false) -> String {
         let words = describes
             ? "Describe the working copy with \(agent.name)"
-            : rewrites ? "Rewrite the commit message with \(agent.name) using the current draft" : "Generate a commit message with \(agent.name)"
+            : rewrites ? "Rewrite the commit message with \(agent.name) using the current draft" : "Describe the changes with \(agent.name)"
         switch readiness {
         case .ready:
             return "\(words) (\(RepositoryCommands.generateMessageShortcut.symbols))"
         case .nothingStaged:
-            return "Stage changes to generate a commit message"
+            return "Stage changes to describe them"
         case .nothingChanged:
-            return "Edit files to describe the working copy"
+            return describes ? "Edit files to describe the working copy" : "Edit files to describe the changes"
         case .rebasing:
-            return "Finish the rebase to generate a commit message"
+            return "Finish the rebase to describe changes"
         case .busy:
             return words
         }
     }
 }
 
-/// Whether the message box shows the Generate button, and how (decision 41).
+/// Whether the message box shows the Describe button, and how (decision 41).
 enum GenerateButtonState: Equatable {
     /// Agents are off, no agent can be used, or an agent is writing
     /// already, and Stop is in its place.

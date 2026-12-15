@@ -8,7 +8,7 @@ import SwiftUI
 /// (decision 180): one text box, with the first line in bold, the way the
 /// commit panel will show it, and one row under the text (`BoxRow`). The row
 /// starts with how much is uncommitted, which opens what can be done with all
-/// of it, then whether the commit is a new one or amends, then Generate and
+/// of it, then whether the commit is a new one or amends, then Describe and
 /// the shield for signing, and ends in Commit, whose chevron has Commit and
 /// Push. It's the card in the composer beside history (decision 175), and
 /// otherwise the foot of the panel under the files (decision 30), where the
@@ -16,7 +16,7 @@ import SwiftUI
 /// given, and grows past that as it fills.
 ///
 /// Whatever's running shows where it was started, with Stop in that button's
-/// place. While an agent writes (decision 41), Generate turns into Stop and the
+/// place. While an agent writes (decision 41), Describe turns into Stop and the
 /// box waits with gray bars in place of its text, and while hooks or signing take
 /// a while, Commit turns into Stop. Whatever's worth a sentence, such as a
 /// force push, a warning or a failure, shows at the top of the box with its
@@ -131,7 +131,7 @@ struct CommitBox: View {
         if case .failed = composer.phase { return true }
         switch generator.phase {
         case .failed: return true
-        case .written(let written): return written.stagedFilesChanged
+        case .written(let written): return written.filesChanged
         case .idle, .writing: return false
         }
     }
@@ -165,8 +165,8 @@ struct CommitBox: View {
                         tryAgain: { generator.generate(with: agents?.generation(with: failure.agent.id)) },
                         openSettings: { openSettings(.page(.agents)) }
                     )
-                case .written(let written) where written.stagedFilesChanged:
-                    Text("Staged changes were modified during generation.")
+                case .written(let written) where written.filesChanged:
+                    Text(MessageGenerator.filesChangedNote)
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -551,7 +551,7 @@ struct CommitMenuItems: View {
     }
 }
 
-/// What Generate turns into while an agent writes: the sidebar's windows at
+/// What Describe turns into while an agent writes: the sidebar's windows at
 /// work, Stop and the seconds so far, with the agent's line around it lit.
 /// Stop gives the box back as it was.
 struct CommitBoxStopWriting: View {
@@ -585,11 +585,11 @@ struct CommitBoxStopWriting: View {
         .overlay {
             AgentOutline(shape: .outline(cornerRadius: BoxRow.cornerRadius), isLit: true)
         }
-        .help(writing.describes ? "Stop describing and leave the description as it was" : "Stop generation and restore the previous message")
-        .accessibilityLabel(writing.describes ? "Stop Describing" : "Stop Generating")
+        .help(writing.describes ? "Stop describing and leave the description as it was" : "Stop describing and restore the previous message")
+        .accessibilityLabel("Stop Describing")
         // Without the seconds, which would be read again each time they
         // change.
-        .accessibilityValue(MessageGenerator.writingWords(writing.agent, since: writing.since, now: writing.since, describes: writing.describes))
+        .accessibilityValue(MessageGenerator.writingWords(writing.agent, since: writing.since, now: writing.since))
         .fixedSize()
     }
 
@@ -688,7 +688,7 @@ private struct CommitBoxBars: View {
         }
         .frame(height: 48, alignment: .top)
         .accessibilityElement()
-        .accessibilityLabel("Generating commit message")
+        .accessibilityLabel("Describing the changes")
     }
 
     private func bar(_ width: CGFloat) -> some View {
@@ -888,7 +888,7 @@ struct MessageEditor: NSViewRepresentable {
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
         // No Writing Tools, whose Write with Siri bubble macOS 27 puts at the
-        // cursor in an empty text view. The Generate button writes messages.
+        // cursor in an empty text view. The Describe button writes messages.
         textView.writingToolsBehavior = .none
         textView.setAccessibilityLabel(label)
 

@@ -109,6 +109,7 @@ roga/
 │   │   │   ├── StashContents.swift     a stash's staged, unstaged and untracked files, and a branch's review, decision 56
 │   │   │   ├── Stashes.swift           stashing, and putting back, deleting and branching from a stash, decision 81
 │   │   │   ├── StagedChanges.swift     what's staged, cut down to what an agent can read quickly
+│   │   │   ├── EveryChange.swift       the same for every change when nothing is staged, read through a copy of the index, decision 186
 │   │   │   ├── SubmoduleLoader.swift   listing a worktree's submodules, reading a checkout for its rows and its panel, and updating it, decision 75
 │   │   │   ├── CommitIdentityCommands.swift reading who commits go out as, in a repository and outside any, and changing it with git config, decision 103, and in a jj repository with jj config, decisions 142 and 162
 │   │   │   ├── SigningKeys.swift       listing the SSH and OpenPGP keys git can sign with, with ssh-add and gpg, decision 106

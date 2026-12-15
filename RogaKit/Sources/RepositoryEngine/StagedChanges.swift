@@ -1,8 +1,9 @@
 import GitCore
 import GitRunner
 
-/// What's staged in a worktree, read once and cut down to a size an agent can
-/// read quickly, for writing a commit message (decision 41).
+/// What's staged in a worktree, or everything that's uncommitted when nothing
+/// is (decision 186), read once and cut down to a size an agent can read
+/// quickly, for writing a commit message (decision 41).
 ///
 /// The list of files is always complete, so the agent sees the whole change
 /// even when the patch can't show all of it. The patch leaves out files whose
@@ -157,9 +158,11 @@ extension StagedChanges {
 
     /// Runs `command` with `revisions` twice, for the list of files and for
     /// the patch.
-    private static func load(
+    static func load(
         _ command: [String],
         _ revisions: [String],
+        paths: [String] = [],
+        environment: [String: String] = [:],
         in directory: String,
         budget: Int,
         git: Git,
@@ -167,13 +170,14 @@ extension StagedChanges {
     ) async throws -> StagedChanges {
         // A `--` ends the revisions, so that a file named like one can't make
         // git ask which was meant.
-        let list = clearingDiffVariables(
-            GitCommand(command + ["-r", "-M"] + RawDiffParser.arguments + revisions + ["--"], in: directory)
-        )
+        var listCommand = GitCommand(command + ["-r", "-M"] + RawDiffParser.arguments + revisions + ["--"] + paths, in: directory)
+        listCommand.environment = environment
+        let list = clearingDiffVariables(listCommand)
         var patchCommand = GitCommand(
-            command + ["-r", "-M", "-p", "--no-color", "--no-ext-diff", "-U3", "--submodule=short"] + revisions + ["--"],
+            command + ["-r", "-M", "-p", "--no-color", "--no-ext-diff", "-U3", "--submodule=short"] + revisions + ["--"] + paths,
             in: directory
         )
+        patchCommand.environment = environment
         // The agent reads the paths in the patch's headers, so they're better
         // as they are than as octal escapes.
         patchCommand.configuration["core.quotePath"] = "false"
@@ -199,7 +203,7 @@ extension StagedChanges {
     /// when amending, so the message describes the whole amended commit. It's
     /// the empty tree when there's no such commit, before the first commit or
     /// when amending the first one.
-    private static func base(in directory: String, amending: Bool, format: ObjectFormat, git: Git) async throws -> ObjectID {
+    static func base(in directory: String, amending: Bool, format: ObjectFormat, git: Git) async throws -> ObjectID {
         var command = GitCommand("rev-parse", "--verify", "--quiet", amending ? "HEAD^" : "HEAD", in: directory)
         command.successStatuses = [0, 1]
         return ObjectID(hex: try await git.text(command)) ?? format.emptyTree
@@ -356,7 +360,7 @@ extension StagedChanges {
 /// Every length it needs is counted once, when it reads the patch, and kept
 /// up to date as parts are left out, so cutting takes time in proportion to
 /// the patch rather than to its hunks times their lines. A patch can be as
-/// long as `StagedChanges.readLimit`, and someone who clicked Generate waits
+/// long as `StagedChanges.readLimit`, and someone who clicked Describe waits
 /// on this.
 struct PatchDocument {
     /// A line of the patch, without its newline: either a range of the bytes

@@ -353,7 +353,7 @@ final class SelectedChanges {
         }
 
         var agent: NamedAgent
-        /// The agent and its model, as Generate names them.
+        /// The agent and its model, as Describe names them.
         var label: String
         /// How many conflicts it was asked about.
         var asked: Int
@@ -383,10 +383,10 @@ final class SelectedChanges {
         agentWork.values.first(where: \.isWorking)?.agent.name
     }
 
-    /// Asks the agent Generate runs to resolve the selected file's conflicts that
+    /// Asks the agent Describe runs to resolve the selected file's conflicts that
     /// are left, and writes what it sends back in their place, for someone to
     /// read over. It's the default agent from Settings › Agents (decision 89),
-    /// and it runs as Generate does (decision 41).
+    /// and it runs as Describe does (decision 41).
     func askAgent(_ setup: GenerationSetup?) {
         guard let setup, canAskAgentAboutConflicts, let file = selectedFile.file, selectedFile.group == .conflicted, agentRuns[file.path] == nil,
               let sides = selectedFile.shown?.conflicts?.sides, let progress = conflicts.progress(of: file.path), progress.left > 0

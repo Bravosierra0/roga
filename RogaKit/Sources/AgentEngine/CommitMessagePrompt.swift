@@ -45,12 +45,12 @@ public enum CommitMessagePrompt {
     }
 
     /// What the agent is asked to do, which names the blocks it reads.
-    public static func task(hasDraft: Bool, kind: CommitMessageInput.Kind = .staged) -> String {
+    public static func task(hasDraft: Bool, kind: CommitMessageInput.Kind = .commit) -> String {
         switch kind {
-        case .staged:
+        case .commit:
             hasDraft
-                ? "Write the commit message for the staged changes in the diff block, starting from the author's draft in the draft block."
-                : "Write the commit message for the staged changes in the diff block."
+                ? "Write the commit message for the changes in the diff block, starting from the author's draft in the draft block."
+                : "Write the commit message for the changes in the diff block."
         case .jjChange:
             hasDraft
                 ? "Write the description of the jj change in the diff block, starting from the draft in the draft block."
@@ -88,7 +88,7 @@ public enum CommitMessagePrompt {
         return "<\(name)-\(token)>\n\(body)\n</\(name)-\(token)>\n"
     }
 
-    /// Where the change is, and a line for every staged file with its lines
+    /// Where the change is, and a line for every changed file with its lines
     /// added and removed, so the agent sees the whole change even when the
     /// diff leaves parts out.
     private static func context(for request: CommitMessageRequest) -> String {
@@ -99,8 +99,7 @@ public enum CommitMessagePrompt {
         let files = request.changes.files
         let added = files.reduce(0) { $0 + ($1.added ?? 0) }
         let deleted = files.reduce(0) { $0 + ($1.deleted ?? 0) }
-        let heading = request.changes.kind == .staged ? "Staged" : "Changed"
-        lines.append("\(heading): \(files.count == 1 ? "1 file" : "\(files.count) files"), +\(added) -\(deleted)")
+        lines.append("Changed: \(files.count == 1 ? "1 file" : "\(files.count) files"), +\(added) -\(deleted)")
         for file in files.prefix(fileListLimit) {
             var line = "\(file.status)  " + (file.oldPath.map { escaped($0) + " -> " } ?? "") + escaped(file.path)
             if let added = file.added, let deleted = file.deleted { line += "  +\(added) -\(deleted)" }
@@ -138,7 +137,7 @@ public enum CommitMessagePrompt {
 
     private static func diff(for changes: CommitMessageInput) -> String {
         if !changes.patch.isEmpty { return changes.patch }
-        if changes.files.isEmpty { return changes.kind == .staged ? "[Nothing is staged.]" : "[The change changes no files.]" }
+        if changes.files.isEmpty { return changes.kind == .commit ? "[Nothing has changed.]" : "[The change changes no files.]" }
         return "[The diff is too long to show, so the list of files in the context block is all there is.]"
     }
 }

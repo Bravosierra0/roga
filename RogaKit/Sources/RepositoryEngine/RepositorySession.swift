@@ -1512,6 +1512,18 @@ extension RepositorySession {
         try await StagedChanges.load(in: worktree, amending: amending, budget: budget, format: location.format, git: git)
     }
 
+    /// Everything that's uncommitted in a worktree, staged or not, for an agent
+    /// to write the message of a commit that stages it all first (decision
+    /// 186). It leaves out the submodules that `stageEverything(in:)` does, and
+    /// stages nothing.
+    ///
+    /// - Parameter worktree: The worktree's folder.
+    @concurrent
+    public nonisolated func everyChange(in worktree: String, budget: Int = 32_000) async throws -> StagedChanges {
+        let leftOut = try await SubmoduleLoader.leftOutOfStagingAll(in: worktree, git: git)
+        return try await StagedChanges.loadEverything(in: worktree, leavingOut: leftOut.map(\.path), budget: budget, format: location.format, git: git)
+    }
+
     /// The last `count` subjects on a worktree's `HEAD`, following first
     /// parents and leaving out merges, so an agent can match the repository's
     /// style. It's empty before the first commit.

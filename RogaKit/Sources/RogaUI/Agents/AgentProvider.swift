@@ -66,7 +66,7 @@ public final class AgentProvider {
     /// The model Codex uses by default, from the top of its `config.toml`,
     /// which pickers show as "Default · <model>". Roga only reads that file.
     private(set) var codexDefaultModel: String?
-    /// The MCP servers in Codex's `config.toml`, which Generate turns off,
+    /// The MCP servers in Codex's `config.toml`, which Describe turns off,
     /// as Roga last read them.
     private(set) var codexMCPServers: [String] = []
     /// Whether each found agent runs Roga's hooks. An agent is absent while
@@ -301,7 +301,7 @@ public final class AgentProvider {
         return foundAgents.map(AgentID.known) + customAgents.map { .custom($0.id) }
     }
 
-    /// The agent Generate, Resolve and Fix run, or nil while Roga uses no
+    /// The agent Describe, Resolve and Fix run, or nil while Roga uses no
     /// agents or has none to run: the one chosen while Roga can run it, and
     /// otherwise the first it can.
     var defaultAgent: AgentID? {
@@ -383,7 +383,7 @@ public final class AgentProvider {
         )
     }
 
-    /// Everything a run of Generate, Resolve or Fix needs, with `id` or the
+    /// Everything a run of Describe, Resolve or Fix needs, with `id` or the
     /// default agent, or nil when that agent can't be run, or while Roga uses
     /// no agents.
     func generation(with id: AgentID? = nil) -> GenerationSetup? {
@@ -671,7 +671,7 @@ public final class AgentProvider {
     }
 }
 
-/// Everything one run of Generate, Resolve or Fix needs (decisions 41 and 89).
+/// Everything one run of Describe, Resolve or Fix needs (decisions 41 and 89).
 struct GenerationSetup: Sendable {
     var id: AgentID
     var agent: CommitMessageAgent
@@ -693,7 +693,7 @@ struct GenerationSetup: Sendable {
         NamedAgent(id: id, name: agent.name, shortName: agent.shortName)
     }
 
-    /// Generate's command, as a command block shows it: a line that says where
+    /// Describe's command, as a command block shows it: a line that says where
     /// the staged changes go, since the command reads them from standard input,
     /// and then the command. A custom agent reads its instructions there too.
     func terminal(worktree: String, hasDraft: Bool) -> [TerminalLine] {
@@ -702,7 +702,7 @@ struct GenerationSetup: Sendable {
 
     /// The exact command the run starts, for the popover and the Commit page
     /// to show (decision 29).
-    func command(worktree: String, hasDraft: Bool, kind: CommitMessageInput.Kind = .staged) -> ProgramCommand {
+    func command(worktree: String, hasDraft: Bool, kind: CommitMessageInput.Kind = .commit) -> ProgramCommand {
         CommitMessageCommand.command(for: agent, worktree: worktree, style: style, hasDraft: hasDraft, kind: kind)
     }
 

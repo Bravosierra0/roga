@@ -6,8 +6,9 @@ import GitRunner
 import Observation
 import RepositoryEngine
 
-/// Has an agent write the message of a worktree's next commit from what's
-/// staged, for the Generate button in the commit box (decision 41).
+/// Has an agent write the message of a worktree's next commit, for the Describe
+/// button in the commit box (decision 41). It reads what's staged, or every
+/// change when nothing is, as Commit All takes them (decision 186).
 ///
 /// It belongs to the worktree's `CommitComposer`. Its run is a task of its own
 /// rather than a view's, so leaving the worktree doesn't stop the agent, and the
@@ -40,9 +41,9 @@ final class MessageGenerator {
         var label: String
         /// How long the agent took.
         var duration: Duration
-        /// Whether the staged files changed while the agent wrote, so that the
-        /// message may not describe what's staged now.
-        var stagedFilesChanged: Bool
+        /// Whether what it describes changed while the agent wrote, so that the
+        /// message may not fit what's committed now.
+        var filesChanged: Bool
         /// The first line it wrote. Changing that line sends the note away,
         /// since the message is then the author's rather than the agent's.
         var subject: String
@@ -58,14 +59,13 @@ final class MessageGenerator {
         var describes = false
     }
 
-    /// Whether Generate can run now.
+    /// Whether Describe can run now.
     enum Readiness: Equatable {
         case ready
-        /// Nothing's staged and the commit isn't an amend, so there's nothing
-        /// to describe yet.
+        /// Nothing's staged where Commit wouldn't stage it all first: in a
+        /// merge, or with conflicts left.
         case nothingStaged
-        /// A jj workspace's working copy changes no files, so there's nothing
-        /// for the agent to read (decision 157).
+        /// No file has changed, so there's nothing for the agent to read.
         case nothingChanged
         /// A rebase has stopped, and the box shows the message of the commit
         /// it stopped on, which isn't the agent's to write.
@@ -135,8 +135,8 @@ final class MessageGenerator {
         // commit. Generating then would rewrite that draft as the amended
         // commit's message, and Undo would put it back under Amend.
         if composer.isReadingAmendedMessage { return .busy }
-        if loaded.staged.isEmpty, !composer.isAmending { return .nothingStaged }
-        return .ready
+        if !loaded.staged.isEmpty || composer.isAmending || composer.commitsEverything { return .ready }
+        return loaded.fileCount == 0 ? .nothingChanged : .nothingStaged
     }
 
     /// Asks the agent in `setup` for a message, starting from the box's text
@@ -151,6 +151,8 @@ final class MessageGenerator {
         let message = composer.message
         let draft = message.allSatisfy(\.isWhitespace) ? nil : message
         let amending = composer.isAmending
+        // Reading them all stages nothing: Commit All does that (decision 186).
+        let readsEverything = composer.commitsEverything
         let branch = composer.currentBranch().map(Ref.shortName)
         let runner = self.run ?? { [programs = setup.programs] command, input in
             try await programs.run(command, input: input)
@@ -164,7 +166,9 @@ final class MessageGenerator {
             do {
                 // A press of Space may still be on its way to git.
                 await changes.applyingIndexChanges?.value
-                async let reading = session.stagedChanges(in: worktree, amending: amending)
+                async let reading = readsEverything
+                    ? session.everyChange(in: worktree)
+                    : session.stagedChanges(in: worktree, amending: amending)
                 // The style is a nicety, so not getting the subjects doesn't stop it.
                 async let subjects = setup.matchesStyle ? (try? await session.recentSubjects(in: worktree)) ?? [] : []
                 // Right after Space, Stage All or Unstage All, the list is Roga's
@@ -186,11 +190,21 @@ final class MessageGenerator {
                 lastRequest = request
                 try Task.checkCancellation()
                 let written = try await CommitMessageWriter.write(request, with: setup.agent, run: runner)
+                // git gives no IDs for what isn't staged, so whether that changed
+                // takes reading it again.
+                let readAfter = readsEverything ? try? await session.everyChange(in: worktree) : nil
                 guard run == runs else { return }
                 // The box may be one made for the worktree again since, whose
                 // files are the ones Roga lists now.
                 let box = holding ?? self.composer
-                let stagedAfter = Self.stagedFiles(in: box?.changes.loaded)
+                let filesChanged: Bool
+                if readsEverything {
+                    let stagedSome = box.map { $0.changes.loaded != nil && !$0.commitsEverything } ?? false
+                    filesChanged = stagedSome || readAfter.map { $0.digest != staged.digest } ?? false
+                } else {
+                    let stagedAfter = Self.stagedFiles(in: box?.changes.loaded)
+                    filesChanged = stagedBefore != nil && stagedAfter != nil && stagedBefore != stagedAfter
+                }
                 // The box changes while the phase still says writing, so that
                 // the change isn't taken for an edit, which sends the note away.
                 box?.message = written.text
@@ -198,7 +212,7 @@ final class MessageGenerator {
                 phase = .written(Written(
                     label: setup.label,
                     duration: written.duration,
-                    stagedFilesChanged: stagedBefore != nil && stagedAfter != nil && stagedBefore != stagedAfter,
+                    filesChanged: filesChanged,
                     subject: Self.subject(of: written.text)
                 ))
             } catch {
@@ -214,7 +228,7 @@ final class MessageGenerator {
     /// description when the box is empty, and describes the change it read
     /// with what the agent writes (decision 157). Once jj has the description,
     /// the box empties, as after Describe. When jj can't run by the time the
-    /// agent is done, the box gets the description instead, as Generate's
+    /// agent is done, the box gets the description instead, as the
     /// message does in git.
     private func describe(with setup: GenerationSetup, in composer: CommitComposer) {
         runs += 1
@@ -259,7 +273,7 @@ final class MessageGenerator {
                 phase = .written(Written(
                     label: setup.label,
                     duration: written.duration,
-                    stagedFilesChanged: false,
+                    filesChanged: false,
                     subject: Self.subject(of: written.text)
                 ))
             } catch {
@@ -335,31 +349,32 @@ final class MessageGenerator {
 
     // MARK: What it says
 
-    /// The line under the box while an agent writes, which counts the seconds
-    /// from the first one on: "Generating with Claude Code… 3 s", or
-    /// "Describing with Claude Code… 3 s" in a jj workspace.
-    static func writingWords(_ kind: NamedAgent, since: Date, now: Date, describes: Bool = false) -> String {
+    /// What VoiceOver reads while an agent writes, which counts the seconds
+    /// from the first one on: "Describing with Claude Code… 3 s".
+    static func writingWords(_ kind: NamedAgent, since: Date, now: Date) -> String {
         let seconds = Int(now.timeIntervalSince(since))
-        let words = "\(describes ? "Describing" : "Generating") with \(kind.name)…"
+        let words = "Describing with \(kind.name)…"
         return seconds >= 1 ? "\(words) \(seconds) s" : words
     }
 
-    /// The note under the box once an agent has written: "Claude Code · haiku
-    /// wrote this in 4 s.", and a second sentence when the staged files changed
-    /// meanwhile.
+    /// What says who wrote the message: "Written by Claude Code · haiku in
+    /// 4 s.", and a second sentence when what it describes changed meanwhile.
     static func writtenWords(_ written: Written) -> String {
         let (seconds, attoseconds) = written.duration.components
         let rounded = max(1, Int((Double(seconds) + Double(attoseconds) / 1e18).rounded()))
-        let words = "Generated by \(written.label) in \(rounded) s."
-        return written.stagedFilesChanged ? words + " Staged changes were modified during generation." : words
+        let words = "Written by \(written.label) in \(rounded) s."
+        return written.filesChanged ? "\(words) \(filesChangedNote)" : words
     }
+
+    /// What says that the message may not fit the files any more.
+    static let filesChangedNote = "Files changed while the message was being written."
 
     /// The heading of the card that says an agent failed, after the agent's
     /// icon (decision 161).
     static func failureTitle(_ kind: NamedAgent, describes: Bool = false) -> AgentWords {
         describes
             ? AgentWords(kind, "Couldn't describe the change", named: "\(kind.name) couldn't describe the change")
-            : AgentWords(kind, "Generation failed", named: "\(kind.name) generation failed")
+            : AgentWords(kind, "Couldn't describe the changes", named: "\(kind.name) couldn't describe the changes")
     }
 
     /// What unfolds what the agent printed, under the card's heading.
@@ -387,9 +402,9 @@ final class MessageGenerator {
         changes?.staged.map { StagedFile(path: $0.path, oldPath: $0.oldPath, status: $0.status, newID: $0.newID, newMode: $0.newMode) }
     }
 
-    /// The staged changes as the agent reads them. AgentEngine has its own copy
+    /// The changes as the agent reads them. AgentEngine has its own copy
     /// of the type, since it can't import RepositoryEngine.
-    private static func input(from staged: StagedChanges, kind: CommitMessageInput.Kind = .staged) -> CommitMessageInput {
+    private static func input(from staged: StagedChanges, kind: CommitMessageInput.Kind = .commit) -> CommitMessageInput {
         CommitMessageInput(
             files: staged.files.map {
                 CommitMessageInput.File(path: $0.path, oldPath: $0.oldPath, status: $0.status, added: $0.added, deleted: $0.deleted, note: $0.note)
@@ -408,7 +423,7 @@ final class MessageGenerator {
 /// closed and another opens it, or once a window has shown eight other
 /// worktrees, and its agent may still be writing then. The new box takes the
 /// agent over: it waits with the bars, offers Stop and gets the message,
-/// rather than offer Generate again and lose the message to its next keystroke.
+/// rather than offer Describe again and lose the message to its next keystroke.
 ///
 /// Roga stops them all when it quits. Each agent runs in a process group of
 /// its own, with a time limit that only Roga keeps, so it would otherwise go

@@ -67,7 +67,7 @@ struct BoxRowFit: Equatable {
     var isCountPlain = false
     /// New and Amend, without "commit" or which one.
     var isKindShort = false
-    /// The agent's icon without Generate or Rewrite.
+    /// The agent's icon without Describe or Rewrite.
     var isGenerateIcon = false
     /// The lines added and removed, without how many files.
     var isCountShort = false

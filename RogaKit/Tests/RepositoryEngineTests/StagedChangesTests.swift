@@ -68,6 +68,58 @@ struct StagedChangesTests {
         #expect(changes.files[0].note == nil)
     }
 
+    // MARK: Everything that's uncommitted
+
+    /// What reading everything says is what's staged once it's all staged.
+    @Test func everyChangeIsWhatStagingItAllWouldStage() async throws {
+        let (session, repository) = try await makeRepository(files: ["a.txt": "one\ntwo\n", "gone.txt": "bye\n", "same.txt": "same\n", "bin.dat": "x\n"])
+        try write("one\ntwo\nthree\n", to: "a.txt", in: repository)
+        try write("new\nlines\n", to: "folder/new file.txt", in: repository)
+        try write("star\n", to: "a*.txt", in: repository)
+        try write(Data([0, 1, 2]), to: "new.dat", in: repository)
+        try write("", to: "empty.txt", in: repository)
+        try write("ignored.txt\n", to: ".gitignore", in: repository)
+        try write("no\n", to: "ignored.txt", in: repository)
+        try FileManager.default.removeItem(atPath: repository + "/gone.txt")
+        // Written again with the same words, which only changes its date.
+        try write("same\n", to: "same.txt", in: repository)
+        let before = try Data(contentsOf: URL(filePath: repository + "/.git/index"))
+        let read = try await session.everyChange(in: repository)
+        #expect(try Data(contentsOf: URL(filePath: repository + "/.git/index")) == before)
+        #expect(!read.files.contains { $0.path == "same.txt" || $0.path == "ignored.txt" })
+
+        try await stage(repository)
+        let staged = try await session.stagedChanges(in: repository, amending: false)
+        #expect(read.files == staged.files)
+        #expect(read.files.count == 7)
+        #expect(read.patch.contains("\n+three\n") && read.patch.contains("\n+lines\n"))
+        /// The patch without the lines that name blobs, which git hashes only
+        /// as it stages a file.
+        func words(_ changes: StagedChanges) -> [Substring] {
+            changes.patch.split(separator: "\n").filter { !$0.hasPrefix("index ") }
+        }
+        #expect(words(read) == words(staged))
+    }
+
+    @Test func everyChangeReadsARepositoryWithNoCommits() async throws {
+        let (session, repository) = try await makeRepository(files: [:])
+        try write("one\n", to: "a.txt", in: repository)
+        let changes = try await session.everyChange(in: repository)
+        #expect(changes.files == [.init(path: "a.txt", status: "A", added: 1, deleted: 0)])
+        #expect(changes.patch.contains("\n+one\n"))
+    }
+
+    @Test func everyChangeIsTheSameUntilAFileChanges() async throws {
+        let (session, repository) = try await makeRepository()
+        try write("one\ntwo\nthree\n", to: "a.txt", in: repository)
+        let first = try await session.everyChange(in: repository)
+        #expect(try await session.everyChange(in: repository).digest == first.digest)
+        try write("one\ntwo\nfour\n", to: "a.txt", in: repository)
+        #expect(try await session.everyChange(in: repository).digest != first.digest)
+    }
+
+    // MARK: Kinds of files
+
     @Test func readsARenamedFile() async throws {
         let (session, repository) = try await makeRepository(files: ["old.txt": numberedLines(10)])
         try await runGit("mv", "old.txt", "new.txt", in: repository)
