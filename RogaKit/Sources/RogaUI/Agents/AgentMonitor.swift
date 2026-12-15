@@ -4,8 +4,10 @@ import AppKit
 import Dispatch
 import Foundation
 import GitCore
+import GitRunner
 import IconUI
 import Observation
+import RepositoryEngine
 
 /// What agents are doing, from what their hooks tell Roga, for the marks on the
 /// sidebar's rows (decision 41).
@@ -17,7 +19,9 @@ import Observation
 /// sessions at launch and whenever one has said it's working for a while
 /// without a word since. A session that only that answer told Roga about,
 /// with no hook event since, is also asked about at every check while it
-/// waits, because it may never send one. It never guesses from files changing.
+/// waits, and whenever Claude Code writes down that it started or stopped
+/// working, because it may never send one (decision 183). It never guesses
+/// from a worktree's files changing.
 ///
 /// While this copy of Roga can't hear the hooks, because another copy has the
 /// socket or it couldn't be opened, it asks Claude Code nothing, so no marks
@@ -109,6 +113,12 @@ public final class AgentMonitor {
     /// status Roga doesn't read. Asking again wouldn't say more, so Roga waits
     /// for their next event first.
     @ObservationIgnored private var unanswered: [SessionKey: Date] = [:]
+    /// What says when Claude Code writes a session's status down, while Roga
+    /// knows of sessions that no hook speaks for.
+    @ObservationIgnored private var statusWatcher: FolderWatcher?
+    /// The sessions no hook speaks for whose status Claude Code wrote down
+    /// since Roga last asked.
+    @ObservationIgnored private var statusChanged: Set<SessionKey> = []
     @ObservationIgnored private var termination: (any NSObjectProtocol)?
     /// The processes Roga watches, by their IDs.
     @ObservationIgnored private var watchers: [Int32: ProcessWatcher] = [:]
@@ -210,6 +220,9 @@ public final class AgentMonitor {
         openCodeReading?.cancel()
         openCodeReading = nil
         openCodeExecutable = nil
+        statusWatcher?.stop()
+        statusWatcher = nil
+        statusChanged = []
         seedingIsDue = false
         couldSeed = false
         listener?.stop()
@@ -348,8 +361,9 @@ public final class AgentMonitor {
     /// working after all, its next event says so.
     ///
     /// A session that Roga knows only from an answer, which no hook event has
-    /// come from, is asked about at every check while it waits, and while it
-    /// works, once it has been quiet as long as any other. It may have
+    /// come from, is asked about at every check while it waits, while it
+    /// works, once it has been quiet as long as any other, and whenever its
+    /// status changed, as `claudeWroteStatus` has it. It may have
     /// started before the hooks were installed, and such a session never
     /// loads them, so the answer is all that can end its wait. Once the
     /// answer no longer lists it, or Claude Code can't answer, nothing can
@@ -372,10 +386,16 @@ public final class AgentMonitor {
         for session in state.sessions.values where session.key.host == .claude && !state.heardFromHooks(session.key) {
             if case .waiting = session.phase { hookless.append(session.key) }
         }
+        hookless += statusChanged.filter { state.sessions[$0] != nil && !state.heardFromHooks($0) }
+        statusChanged = []
         guard seeds || !quiet.isEmpty || !hookless.isEmpty else { return }
         if seeds { seedingIsDue = false }
         isAskingClaude = true
-        defer { isAskingClaude = false }
+        defer {
+            isAskingClaude = false
+            // The answer may be from before these changed.
+            if !statusChanged.isEmpty { Task { [weak self] in await self?.askClaude() } }
+        }
         let listed = await ClaudeSessionList.list(executable: claude.executable, programs: programs)
         var changed = false
         var named: Set<SessionKey> = []
@@ -384,6 +404,9 @@ public final class AgentMonitor {
             guard let id = session.sessionId, !id.isEmpty else { continue }
             let key = SessionKey(host: .claude, id: id)
             named.insert(key)
+            // The hooks speak for this one, and it wasn't asked about. Claude
+            // Code can still call it busy just after its Stop.
+            if !seeds, state.heardFromHooks(key), quiet[key] == nil { continue }
             guard let observed = Self.observed(session.status) else { continue }
             answered.insert(key)
             if state.observe(key, observed, cwd: session.cwd, pid: session.pid, at: asked) {
@@ -404,6 +427,45 @@ public final class AgentMonitor {
             if state.observe(key, .idle, cwd: nil, pid: nil, at: asked) { changed = true }
         }
         if changed { publish() }
+    }
+
+    /// Watches for Claude Code writing a session's status down, for as long as
+    /// Roga knows of a session that no hook speaks for. Such a session started
+    /// before the hooks were installed, or while they reached another copy of
+    /// Roga, and nothing else says when its next turn starts. Asking every so
+    /// often would run `claude` for as long as any of them is open, which can
+    /// be days, and most of the time none of them is doing anything.
+    private func watchStatuses() {
+        let isNeeded = canSeed && state.sessions.values.contains { session in
+            session.key.host == .claude && session.pid != nil && !state.heardFromHooks(session.key)
+        }
+        guard isNeeded != (statusWatcher != nil) else { return }
+        guard isNeeded, let programs = agents?.programs else {
+            statusWatcher?.stop()
+            statusWatcher = nil
+            return
+        }
+        let folder = ClaudeSessionList.sessionsFolder(environment: programs.environment)
+        statusWatcher = FolderWatcher(folders: [folder]) { [weak self] events in
+            let processes = Set(events.compactMap { ClaudeSessionList.process(ofSessionFile: $0.path) })
+            let lostTrack = events.contains(where: \.mustScan)
+            guard lostTrack || !processes.isEmpty else { return }
+            Task { @MainActor [weak self] in
+                self?.claudeWroteStatus(of: lostTrack ? nil : processes)
+            }
+        }
+    }
+
+    /// Asks Claude Code about the sessions of these processes, or of any when
+    /// it's nil, that no hook speaks for. The rest say it themselves.
+    private func claudeWroteStatus(of processes: Set<Int32>?) {
+        let changed = state.sessions.values.filter { session in
+            guard session.key.host == .claude, let pid = session.pid, !state.heardFromHooks(session.key) else { return false }
+            return processes?.contains(pid) ?? true
+        }
+        guard !changed.isEmpty else { return }
+        statusChanged.formUnion(changed.map(\.key))
+        Task { [weak self] in await self?.askClaude() }
     }
 
     // MARK: OpenCode
@@ -497,6 +559,7 @@ public final class AgentMonitor {
     /// assignment to an observed property redraws whatever reads it.
     private func publish() {
         watchProcesses()
+        watchStatuses()
         if state.sessions != sessions { sessions = state.sessions }
         let marks = state.sessions.mapValues(Mark.init)
         if marks != self.marks {

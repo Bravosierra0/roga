@@ -77,6 +77,23 @@ public enum ClaudeSessionList {
         return sessions(in: result.output)
     }
 
+    /// The folder where each running Claude Code keeps a file of its own,
+    /// `<pid>.json`, which it writes again when its session starts working,
+    /// waits or stops. Roga watches it to know when to ask, and reads nothing
+    /// there, since what's in it is Claude Code's own (decision 183).
+    public static func sessionsFolder(environment: [String: String]) -> String {
+        let chosen = environment["CLAUDE_CONFIG_DIR"].flatMap { $0.isEmpty ? nil : $0 }
+        return (chosen ?? (environment["HOME"] ?? NSHomeDirectory()) + "/.claude") + "/sessions"
+    }
+
+    /// The process whose file in `sessionsFolder` this is, or nil for another
+    /// file.
+    public static func process(ofSessionFile path: String) -> Int32? {
+        let name = path.split(separator: "/").last ?? ""
+        guard name.hasSuffix(".json") else { return nil }
+        return Int32(name.dropLast(".json".count))
+    }
+
     /// The command `list` runs.
     public static func command(executable: String, timeLimit: Duration = .seconds(5)) -> ProgramCommand {
         var command = ProgramCommand(executable, ["agents", "--json"])

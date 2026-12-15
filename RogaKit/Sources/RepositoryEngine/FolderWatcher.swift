@@ -3,8 +3,8 @@ import Foundation
 import Synchronization
 
 /// One path that FSEvents says changed, with what it says happened to it.
-struct FolderEvent: Sendable, Hashable {
-    var path: String
+public struct FolderEvent: Sendable, Hashable {
+    public var path: String
     var flags: FSEventStreamEventFlags
 
     /// Whether the path is a folder rather than a file.
@@ -12,7 +12,7 @@ struct FolderEvent: Sendable, Hashable {
 
     /// Whether FSEvents lost track of what changed under the path, so that
     /// anything there may have changed.
-    var mustScan: Bool {
+    public var mustScan: Bool {
         flags & FSEventStreamEventFlags(
             kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagUserDropped | kFSEventStreamEventFlagKernelDropped
                 | kFSEventStreamEventFlagRootChanged | kFSEventStreamEventFlagMount | kFSEventStreamEventFlagUnmount
@@ -37,8 +37,8 @@ struct FolderEvent: Sendable, Hashable {
 /// first change in each, so that what a git command writes arrives together.
 ///
 /// The handler runs on a queue of the watcher's own, one batch at a time.
-final class FolderWatcher: Sendable {
-    typealias Handler = @Sendable ([FolderEvent]) -> Void
+public final class FolderWatcher: Sendable {
+    public typealias Handler = @Sendable ([FolderEvent]) -> Void
 
     let folders: [String]
     private let queue: DispatchQueue
@@ -58,7 +58,7 @@ final class FolderWatcher: Sendable {
     /// - Parameter excluding: Folders inside `folders` whose changes nobody
     ///   needs, such as git's objects, so that they don't wake the watcher. At
     ///   most eight, which is all FSEvents takes.
-    init?(folders: [String], excluding: [String] = [], latency: TimeInterval = 0.1, handler: @escaping Handler) {
+    public init?(folders: [String], excluding: [String] = [], latency: TimeInterval = 0.1, handler: @escaping Handler) {
         guard !folders.isEmpty else { return nil }
         self.folders = folders
         queue = DispatchQueue(label: "sh.roga.folder-watcher", qos: .utility)
@@ -126,7 +126,7 @@ final class FolderWatcher: Sendable {
 
     /// Stops the stream. A batch that's being handled finishes, and none come
     /// after it.
-    func stop() {
+    public func stop() {
         guard !stopped.exchange(true, ordering: .relaxed) else { return }
         // On the stream's own queue, so that it can't be released while it's
         // calling the handler. Only that queue touches it from here on.
