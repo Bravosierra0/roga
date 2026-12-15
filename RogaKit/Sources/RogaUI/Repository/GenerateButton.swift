@@ -2,22 +2,25 @@ import AgentEngine
 import IconUI
 import SwiftUI
 
-/// The Generate button at the left of the row inside the message box
-/// (decisions 41 and 98). It says Generate with the agent's icon in front
-/// while the box is empty (decision 161), or Generate alone when the row is
-/// short of room, and Rewrite once the box has words for the agent to start
-/// from, with a chevron beside it that opens the agent popover, as a card over
-/// the button, for choosing the agent, its model and its effort.
+/// The Generate button in the row inside the message box (decisions 41 and
+/// 98). It says Generate with the agent's icon in front while the box is
+/// empty (decision 161), or the icon alone when the row is short of room, and
+/// Rewrite once the box has words for the agent to start from, with a chevron
+/// beside it that opens the agent popover, as a card over the button, for
+/// choosing the agent, its model and its effort.
 ///
-/// It's a gray tile cut in two by a thin line, with the orange line around it
-/// that marks an agent's command (decision 68).
+/// It's as flat as the rest of the row until the pointer arrives
+/// (decision 180). The agent's icon is what marks it as an agent's command at
+/// rest, and the orange line that marks every such command (decision 68)
+/// comes with the pointer, along with the gray and the thin line that cuts it
+/// in two.
 struct GenerateButton<Choices: View>: View {
     /// The agent a click runs.
     let agent: NamedAgent
     /// Whether the box has text, which the agent then rewrites rather than
     /// starting afresh.
     let rewrites: Bool
-    /// Whether it leaves out the agent's name, for a row that's short of room.
+    /// Whether it's only the agent's icon, for a row that's short of room.
     var isCompact = false
     /// Whether it describes a jj workspace's working copy (decision 157).
     var describes = false
@@ -51,18 +54,30 @@ struct GenerateButton<Choices: View>: View {
         self.choices = choices
     }
 
-    /// How tall it is, as tall as Commit beside it in the box's row.
-    static var height: CGFloat { 26 }
-
     private var isEnabled: Bool { readiness == .ready }
 
+    /// Whether its edges show, which they do for the pointer and while the
+    /// popover it opens is there.
+    private var isRaised: Bool { isEnabled && (isHovering || isChoosing) }
+
     var body: some View {
+        let title = Self.title(agent: agent, rewrites: rewrites, isCompact: isCompact, describes: describes)
         HStack(spacing: 0) {
             Button(action: generate) {
-                Self.title(agent: agent, rewrites: rewrites, isCompact: isCompact, describes: describes).text
-                    .padding(.horizontal, 7)
-                    .frame(maxHeight: .infinity)
-                    .contentShape(Rectangle())
+                HStack(spacing: BoxRow.gap) {
+                    if let icon = title.icon {
+                        BoxRow.icon(icon)
+                            .foregroundStyle(isEnabled && title.words.isEmpty ? Color.primary : DialogColors.note)
+                    }
+                    if !title.words.isEmpty {
+                        Text(title.words)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.leading, BoxRow.padding)
+                .padding(.trailing, Self.chevronGap)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
             }
             // The tooltip goes outside what's disabled, since it's what says
             // why the button can't be pressed.
@@ -70,15 +85,14 @@ struct GenerateButton<Choices: View>: View {
             .help(Self.help(agent: agent, rewrites: rewrites, readiness: readiness, describes: describes))
             .accessibilityLabel(describes ? "Describe with \(agent.name)" : rewrites ? "Rewrite with \(agent.name)" : Self.title(agent: agent).spoken)
             Rectangle()
-                .fill(SettingsColors.line)
+                .fill(isRaised ? SettingsColors.line : .clear)
                 .frame(width: 1)
             Button {
                 isChoosing.toggle()
             } label: {
-                Icon.dropdown.image
-                    .font(.system(size: Self.iconFontSize(11), weight: .medium))
-                    .foregroundStyle(DialogColors.note)
-                    .padding(.horizontal, 4)
+                BoxRow.chevron
+                    .padding(.leading, Self.chevronGap)
+                    .padding(.trailing, BoxRow.padding)
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
             }
@@ -87,14 +101,14 @@ struct GenerateButton<Choices: View>: View {
             .help("Choose an Agent")
             .accessibilityLabel("Choose an Agent")
         }
-        .buttonStyle(GenerateButtonPartStyle())
-        .font(.system(size: 12, weight: .medium))
+        .buttonStyle(BoxToolStyle())
+        .font(.system(size: BoxRow.fontSize))
         .foregroundStyle(isEnabled ? Color.primary : DialogColors.note)
-        .frame(height: Self.height)
-        .background(DialogColors.card)
-        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .frame(height: BoxRow.toolHeight)
+        .background(isRaised ? DialogColors.card : .clear)
+        .clipShape(RoundedRectangle(cornerRadius: BoxRow.cornerRadius, style: .continuous))
         .overlay {
-            AgentOutline(shape: .outline(cornerRadius: 7), isEnabled: isEnabled, isHovering: isHovering, isLit: isChoosing)
+            AgentOutline(shape: .outline(cornerRadius: BoxRow.cornerRadius), showsLine: isRaised, isEnabled: isEnabled, isHovering: isHovering, isLit: isChoosing)
         }
         .onHover { isHovering = $0 }
         .fixedSize()
@@ -107,11 +121,8 @@ struct GenerateButton<Choices: View>: View {
         }
     }
 
-    /// The font size that draws one of Roga's icons `width` points wide, since
-    /// its 24-point grid comes to 1.128 times the font's size.
-    private static func iconFontSize(_ width: CGFloat) -> CGFloat {
-        width / 1.128
-    }
+    /// The room on either side of the thin line before the chevron.
+    private static var chevronGap: CGFloat { 3 }
 }
 
 extension GenerateButton {
@@ -127,25 +138,25 @@ extension GenerateButton {
     static var rewriteTitle: String { "Rewrite" }
 
     /// What the main button says: Rewrite once the box has words, and
-    /// otherwise Generate, each after the agent's icon unless the row is short
-    /// of room. In a jj workspace it says Describe, whatever's in the box,
-    /// since the agent's words go on the change rather than in the box
-    /// (decision 157). A custom agent has no icon, so Generate and Describe
-    /// name it instead, and Rewrite stays a word.
+    /// otherwise Generate, each after the agent's icon, or the icon alone when
+    /// the row is short of room. In a jj workspace it says Describe, whatever's
+    /// in the box, since the agent's words go on the change rather than in the
+    /// box (decision 157). A custom agent has no icon, so Generate and Describe
+    /// name it instead until the row is short of room, and Rewrite stays a word.
     static func title(agent: NamedAgent, rewrites: Bool, isCompact: Bool, describes: Bool = false) -> AgentWords {
-        if describes {
-            return isCompact ? AgentWords("Describe") : AgentWords(agent, "Describe", named: "Describe with \(agent.shortName)")
-        }
-        if rewrites {
-            return isCompact || agent.icon == nil ? AgentWords(rewriteTitle) : AgentWords(icon: agent.icon, words: rewriteTitle, spoken: rewriteTitle)
-        }
-        return isCompact ? AgentWords("Generate") : title(agent: agent)
+        let word = describes ? "Describe" : rewrites ? rewriteTitle : "Generate"
+        let named = rewrites && !describes ? rewriteTitle : "\(word) with \(agent.shortName)"
+        guard isCompact else { return AgentWords(agent, word, named: named) }
+        return AgentWords(icon: agent.icon, words: agent.icon == nil ? word : "", spoken: named)
     }
 
-    /// How wide the button is with those words: the words and their padding,
-    /// the thin line, and the chevron with its own.
+    /// How wide the button is with those words: the icon, the words, the thin
+    /// line and the chevron, and the room between them.
     static func width(agent: NamedAgent, rewrites: Bool, isCompact: Bool, describes: Bool = false) -> CGFloat {
-        title(agent: agent, rewrites: rewrites, isCompact: isCompact, describes: describes).width(size: 12) + 14 + 1 + 19
+        let title = title(agent: agent, rewrites: rewrites, isCompact: isCompact, describes: describes)
+        let icon = title.icon == nil ? 0 : BoxRow.iconSize + (title.words.isEmpty ? 0 : BoxRow.gap)
+        let words = title.words.isEmpty ? 0 : BoxRow.width(title.words)
+        return 2 * BoxRow.padding + icon + words + 2 * chevronGap + 1 + BoxRow.chevronSize
     }
 
     /// What the main button's tooltip says: why it can't run when nothing's
@@ -168,16 +179,6 @@ extension GenerateButton {
         case .busy:
             return words
         }
-    }
-}
-
-/// Either half of the Generate button. Its colors already say when it can't be
-/// pressed, gray as the canvas draws it, so unlike the plain style it doesn't
-/// dim it again.
-private struct GenerateButtonPartStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 

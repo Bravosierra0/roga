@@ -495,7 +495,7 @@ struct MessageGeneratorTests {
         #expect(again.composer.isAmending)
         #expect(again.composer.message == "Change the app\n\nThe body says why.")
         try await open(again)
-        #expect(again.composer.chip?.kind == .amend)
+        #expect(again.composer.kind?.shortTitle == "Amend")
         agent.answer()
         await running?.value
         #expect(again.composer.message == "Add a second line to the app")
@@ -593,7 +593,7 @@ struct MessageGeneratorTests {
 
         work.composer.worktreeIsPartway(through: nil)
         #expect(!work.composer.isAmending)
-        #expect(work.composer.chip == nil)
+        #expect(work.composer.kind == .new)
         #expect(work.composer.message == "my draft")
     }
 

@@ -155,7 +155,7 @@ struct JJEditingTests {
         #expect(composer.placeholder == "Description")
         #expect(!composer.action.isEnabled)
         #expect(composer.canStartChange)
-        #expect(composer.chip == nil)
+        #expect(composer.kind == nil)
         // feature is on the parent, and origin doesn't have it.
         #expect(model.jjPushChoices.map(\.title) == ["Push feature"])
 

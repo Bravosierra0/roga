@@ -290,7 +290,8 @@ struct HistoryActionsTests {
         work.model.askToCherryPick(commit: tip)
         await settled(work)
         work.branch.conflict = nil
-        #expect(work.model.composer.chip?.kind == .cherryPick)
+        #expect(work.model.composer.kind == nil)
+        #expect(work.model.composer.action.title == "Commit Cherry-Pick")
         await work.model.composer.readingMessage?.value
         #expect(work.model.composer.message == "Change it another way")
     }

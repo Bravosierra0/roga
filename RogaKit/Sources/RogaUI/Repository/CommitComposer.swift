@@ -79,18 +79,34 @@ final class CommitComposer {
         var isEnabled: Bool
     }
 
-    /// What the chip at the top of the box says, for a commit that isn't an
-    /// ordinary one to the current branch (decision 98).
-    struct Chip: Equatable {
-        enum Kind: Equatable {
-            case amend, merge, revert, cherryPick, rebase, firstCommit, detached
+    /// What kind of commit the box makes, which its row says and Amend changes
+    /// (decision 180).
+    enum Kind: Equatable {
+        case new
+        /// The first commit of a repository or of an orphan branch, with
+        /// nothing before it to amend.
+        case first
+        /// The one that takes the place of the commit `HEAD` is on, by its
+        /// short hash.
+        case amend(String)
+
+        /// What the row says, and the menu's rows in the same words.
+        var title: String {
+            switch self {
+            case .new: "New commit"
+            case .first: "First commit"
+            case .amend(let hash): "Amend \(hash)"
+            }
         }
 
-        var kind: Kind
-        /// The words before what it's about, as in "Amending".
-        var lead: String
-        /// What it's about, as a commit or a branch, which may be empty.
-        var subject: String
+        /// What it says when the row is short of room.
+        var shortTitle: String {
+            switch self {
+            case .new: "New"
+            case .first: "First"
+            case .amend: "Amend"
+            }
+        }
     }
 
     /// The message, which is what the box edits.
@@ -150,6 +166,10 @@ final class CommitComposer {
     @ObservationIgnored var jjFix: () -> JJFix? = { nil }
     @ObservationIgnored var squashFix: () -> Void = {}
     @ObservationIgnored var cancelResolving: () -> Void = {}
+    /// Whether the changes can be stashed now, and what stashes them
+    /// (decision 81), for the menu of the box's count.
+    @ObservationIgnored var canStash: () -> Bool = { false }
+    @ObservationIgnored var stash: () -> Void = {}
     /// Selects a commit that was just made, when nothing's left to commit.
     @ObservationIgnored var select: (ObjectID) -> Void = { _ in }
     /// Selects the row for uncommitted changes, as soon as it's there.
@@ -277,52 +297,49 @@ final class CommitComposer {
     /// As long as a subject should be, by git's own habit.
     static let subjectLimit = 72
 
-    /// What the chip at the top of the box says, or nil for an ordinary commit
-    /// to the current branch, which the branch row at the top of the window
-    /// already names (decision 98).
-    var chip: Chip? {
-        // A jj workspace is always on a change, which the branch row names.
-        if isJJWorkspace { return nil }
-        if isAmending, let head = changes.loaded?.head { return Chip(kind: .amend, lead: "Amending", subject: String(head.hex.prefix(8))) }
-        switch stoppedWork {
-        case .merge:
-            return Chip(kind: .merge, lead: "Merging", subject: "")
-        case .revert:
-            return Chip(kind: .revert, lead: "Reverting", subject: "")
-        case .cherryPick:
-            return Chip(kind: .cherryPick, lead: "Cherry-picking", subject: "")
-        case .rebase(let name):
-            return Chip(kind: .rebase, lead: "Rebasing", subject: name.map(Ref.shortName) ?? "")
-        case nil:
-            break
-        }
-        guard let name = currentBranch() else { return Chip(kind: .detached, lead: "Detached", subject: "HEAD") }
-        guard changes.loaded?.head != nil else { return Chip(kind: .firstCommit, lead: "First commit on", subject: Ref.shortName(name)) }
-        return nil
+    /// What kind of commit the box makes, or nil while there's no choosing:
+    /// in a jj workspace, which is always on a change, and while a merge, a
+    /// revert, a cherry-pick or a rebase is partway, which Commit's own words
+    /// and the branch's row say.
+    var kind: Kind? {
+        guard !isJJWorkspace, stoppedWork == nil, let loaded = changes.loaded else { return nil }
+        guard let head = loaded.head else { return .first }
+        return isAmending ? .amend(String(head.hex.prefix(8))) : .new
     }
 
-    /// Whether Commit has a chevron, whose menu has Commit and Push and Amend.
-    /// While a merge, a revert, a cherry-pick or a rebase is partway, neither
-    /// can run, so there'd be nothing in it to choose.
+    /// How much is uncommitted, or nil until git has listed it, and while
+    /// nothing is.
+    var changeCount: ChangeCount? {
+        changes.loaded.flatMap(ChangeCount.init)
+    }
+
+    /// Whether Commit has a chevron, whose menu has Commit and Push. While a
+    /// merge, a revert, a cherry-pick or a rebase is partway, that can't run,
+    /// so there'd be nothing in it to choose.
     var hasMoreWaysToCommit: Bool {
         stoppedWork == nil
     }
 
     /// What the box says while it's empty: the working copy's description in
-    /// a jj workspace, which Commit keeps, and otherwise what it's for.
+    /// a jj workspace, which Commit keeps, and otherwise which files the
+    /// message is for, which Commit's words leave out in a narrow row.
     var placeholder: String {
-        guard isJJWorkspace else { return "Message" }
+        guard isJJWorkspace else {
+            guard stoppedWork == nil, !isAmending, let loaded = changes.loaded, loaded.fileCount > 0 else { return "Message" }
+            let staged = loaded.staged.count
+            let count = staged > 0 ? staged : loaded.fileCount
+            return "Message for \(count.formatted()) \(staged > 0 ? "staged " : "")\(count == 1 ? "file" : "files")"
+        }
         let description = workingCopyDescription().trimmingCharacters(in: .whitespacesAndNewlines)
         return description.isEmpty ? "Description" : description
     }
 
     /// Whether the chevron can be opened, which it can while its menu has
-    /// something to choose: Commit and Commit and Push while Commit can be
-    /// pressed, and otherwise Amend. Before a repository's first commit, with
-    /// nothing written, nothing in it can run.
+    /// something to choose: Commit and Push while Commit can be pressed, and
+    /// New Change in a jj workspace all along.
     var canChooseMoreWaysToCommit: Bool {
         if isJJWorkspace { return canRunJJ }
-        return hasMoreWaysToCommit && (action.isEnabled || canToggleAmend)
+        return hasMoreWaysToCommit && action.isEnabled
     }
 
     /// A sentence about something worth knowing before committing.
@@ -576,6 +593,12 @@ final class CommitComposer {
         guard canRunJJ, let jjEdits else { return false }
         jjEdits.run(.describeChange(change, message: text), .describe) { [weak self] in self?.emptyBox(ifStill: draft) }
         return true
+    }
+
+    /// Moves everything the working copy changes into its parent: `jj squash`.
+    func squashChanges() {
+        guard canRunJJ else { return }
+        jjEdits?.run(.squashEverything, .squash)
     }
 
     /// Starts an empty change on top of the working copy: `jj new`. What's in

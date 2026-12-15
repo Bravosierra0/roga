@@ -30,6 +30,7 @@ What's built differs from the boards in a few ways:
 - The lip isn't tinted amber or red, and only its words have color.
 - The short relative time on each commit's row isn't there. The author, date and hash give way by width, as they always have, and beside the review there's room for the hash alone.
 - Maximize covers history with the old layout.
+- The composer's row starts with how much is uncommitted, as `3 files +31 −6`, where the boards have a plus, and opens the same menu ([decision 180](../../decisions/0180-lay-the-message-box-out-like-an-agents-prompt.md)). Merges, conflicts and a missing email don't take the lip: the strip or an amber card in the box says them.
 - The repository's name in the title row opens a menu of every worktree, which the boards have no place for, since only the busy ones have rows.
 - With more than six rows for worktrees, or three in a narrow window, the last one shows the rest.
 - The refs card keeps what the panel did: folders, the branches only on remotes, submodules, picking several branches and the menus. A click on a branch leaves it open. What the branch's popover said is behind **Details** at its foot.

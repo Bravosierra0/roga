@@ -561,6 +561,8 @@ final class RepositoryModel {
         composer.jjFix = { [weak self] in self?.jjFix }
         composer.squashFix = { [weak self] in self?.squashFix() }
         composer.cancelResolving = { [weak self] in self?.cancelResolving() }
+        composer.canStash = { [weak self] in self?.canStash ?? false }
+        composer.stash = { [weak self] in self?.stashChanges() }
         selectedChanges.jjWorkspaceIsStale = { [weak self] in self?.workspaceIsStale ?? false }
         selectedChanges.jjFixTarget = { [weak self] in self?.resolvingChange?.letters }
         selectedChanges.jjMessage = { [weak composer] in

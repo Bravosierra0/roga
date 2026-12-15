@@ -122,22 +122,14 @@ struct IdentityTests {
         #expect(IdentityPerson.Mark(.warning, signs: false) == .warning)
     }
 
-    @Test func theBoxAlwaysSaysWho() {
-        #expect(CommitBoxIdentity(identity(), defaultIdentity: identity()) == .line(identity(), isSomeoneElse: false))
-        let work = identity(email: "sam.rivera@acme.com", emailFrom: included)
-        #expect(CommitBoxIdentity(work, defaultIdentity: identity()) == .line(work, isSomeoneElse: true))
-        // Before the global identity is read, nothing says it's someone else.
-        #expect(CommitBoxIdentity(work, defaultIdentity: nil) == .line(work, isSomeoneElse: false))
-    }
-
-    @Test func theBoxWarnsInTheLinesPlace() {
-        #expect(CommitBoxIdentity(identity(email: nil), defaultIdentity: identity()) == .warning(.noEmail))
-        #expect(CommitBoxIdentity(identity(signs: true, format: "ssh"), defaultIdentity: identity()) == .warning(.noSigningKey))
-    }
-
-    @Test func theBoxKeepsTheLinesRoomUntilGitAnswers() {
-        #expect(CommitBoxIdentity(nil, defaultIdentity: identity()) == .unread)
-        #expect(CommitBoxIdentity(nil, defaultIdentity: nil) == .unread)
+    /// The message box's row says whether the commit will be signed
+    /// (decision 180).
+    @Test func theBoxsShieldSaysWhetherCommitsAreSigned() {
+        #expect(CommitSigningButton.icon(identity(signs: true, format: "ssh", key: "~/.ssh/id_ed25519.pub")) == .shield)
+        #expect(CommitSigningButton.icon(identity(signs: true, format: "openpgp")) == .shield)
+        #expect(CommitSigningButton.icon(identity()) == .shieldOff)
+        #expect(CommitSigningButton.icon(identity(email: nil)) == .shieldAlert)
+        #expect(CommitSigningButton.icon(identity(signs: true, format: "ssh")) == .shieldAlert)
     }
 
     // MARK: The Key field
@@ -390,7 +382,7 @@ struct IdentityTests {
         let noKey = jjIdentity(backend: "ssh", behavior: "own")
         #expect(noKey.problem == .noJJSigningKey)
         #expect(IdentityException(noKey, defaultIdentity: identity()) == .problem(.noJJSigningKey))
-        #expect(CommitBoxIdentity(noKey, defaultIdentity: identity()) == .warning(.noJJSigningKey))
+        #expect(IdentityException(noKey, defaultIdentity: identity())?.problem == .noJJSigningKey)
         #expect(IdentityWords.rowWords(.noJJSigningKey) == "Signing needs a key")
         #expect(IdentityWords.problem(.noJJSigningKey).detail.hasPrefix("SSH signing requires signing.key."))
         #expect(CommitBoxIdentityWarning.stopSigning(with: .jj).arguments == ["config", "set", "--repo", "signing.behavior", "drop"])

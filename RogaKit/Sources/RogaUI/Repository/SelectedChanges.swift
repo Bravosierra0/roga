@@ -219,6 +219,18 @@ final class SelectedChanges {
         toggle(in: group) { [fileList] changes in fileList.matching(changes[group], in: group) }
     }
 
+    /// Stages every file that isn't, untracked ones too, or takes every
+    /// staged one back out, whatever a filter hides, since the message box's
+    /// count is of all of them (decision 180).
+    func stageEverything() {
+        toggle(in: .unstaged) { $0.unstaged }
+        toggle(in: .untracked) { $0.untracked }
+    }
+
+    func unstageEverything() {
+        toggle(in: .staged) { $0.staged }
+    }
+
     /// Stages or takes back out every file under a folder of a group.
     func toggleFolder(_ path: String, in group: WorktreeChanges.Group) {
         toggle(in: group) { changes in changes[group].filter { $0.path.hasPrefix(path + "/") } }
