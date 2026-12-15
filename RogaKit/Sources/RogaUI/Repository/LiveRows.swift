@@ -59,24 +59,19 @@ struct LiveWorktree: Equatable {
     }
 }
 
-/// What a worktree's row at the top of history says about its agents, after the
-/// branch's badge: a mark, what the agent is doing, and at the row's end, its
-/// uncommitted files and how long it has been at it.
+/// What a list of worktrees says about the agents in one: a mark, and what the
+/// agent is doing.
 struct LiveRowWords: Equatable {
     var state: AgentSummary.State
     /// What starts the words, or nil for an agent that finished once someone
     /// has looked, since its blue dot means that nobody has.
     var mark: AgentLine.Mark?
     var words: String
-    /// Uncommitted files, or with none, commits to pull or push.
-    var badge: WorktreeBadge?
 
-    /// The words for a worktree, or nil when its row says something else: with
-    /// no agent there, while it's being deleted, or with conflicts or files git
-    /// can't list, unless an agent waits for someone.
+    /// The words for a worktree, or nil with no agent there, or while it's
+    /// being deleted.
     init?(_ worktree: LiveWorktree) {
         guard let agent = worktree.agent, !worktree.facts.isDeleting else { return nil }
-        if worktree.hasConflicts || worktree.facts.statusFailure != nil, !agent.isWaiting { return nil }
         let row = agent.row()
         state = agent.summary.state
         mark = if agent.hasFailed {
@@ -88,7 +83,24 @@ struct LiveRowWords: Equatable {
         }
         let said = [row.lead.words, row.words ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
         words = said.isEmpty ? row.lead.spoken : said
-        badge = WorktreeBadge(for: worktree.facts)
+    }
+}
+
+extension LiveWorktree {
+    /// What its row in history says about its agents, after how many files are
+    /// uncommitted (decision 181). A jj change with conflicts has its mark and
+    /// Resolve… there instead, unless an agent waits for someone.
+    var historyWords: LiveRowWords? {
+        if facts.worktree.jjWorkspace != nil, hasConflicts, !isWaiting { return nil }
+        return LiveRowWords(self)
+    }
+
+    /// What its row in the refs card says, which has room for one thing:
+    /// conflicts, or that git can't list its files, come before an agent that
+    /// doesn't wait for anyone.
+    var cardWords: LiveRowWords? {
+        if hasConflicts || facts.statusFailure != nil, !isWaiting { return nil }
+        return LiveRowWords(self)
     }
 }
 
@@ -288,46 +300,33 @@ extension RepositoryModel {
         }
         if fileScope == nil { content.help = WorktreeMenu.help(for: shown.facts, index: shown.index) }
         if isOwn { content.stackLine = stackLine(atRow: row) }
-        if content.badges.isEmpty, namesWorktrees, let badge = badge(of: shown.facts.worktree, isOwn: isOwn) {
-            content.badges = [badge.colored(by: remoteOrder)]
+        if namesWorktrees {
+            // A jj workspace's badge is its name, which no commit has. A git
+            // worktree's branch has its badge on the commit the row's line runs
+            // to (decision 181), so only VoiceOver says it here.
+            if let workspace = shown.facts.worktree.jjWorkspace {
+                if content.badges.isEmpty { content.badges = [CommitRowContent.Badge(title: workspace + "@", kind: isOwn ? .currentWorkspace : .workspace)] }
+            } else {
+                content.spokenName = shown.facts.worktree.title
+            }
         }
-        if LiveRowWords(shown) != nil, let agent = shown.agent {
-            // The row's label draws what it says, and this is for VoiceOver.
-            content.isWarning = false
-            content.body = content.subject
-            content.subject = agent.help(now: .now)
+        if fileScope == nil, shown.historyWords != nil, let agent = shown.agent {
+            // The row's label draws what the agent says, and this is for
+            // VoiceOver.
+            content.body = [content.body, agent.help(now: .now)].compactMap(\.self).joined(separator: ", ")
         }
         return content
     }
 
-    /// What an agent says in a worktree's row, which the row shows in place of
-    /// its own words, or nil when it has none to show.
+    /// What an agent says in a worktree's row, which the row shows after how
+    /// many files are uncommitted, or nil when it has none to show.
     func agentWords(atRow row: Int) -> LiveRowWords? {
         guard fileScope == nil, topRows.indices.contains(row), let path = topRows[row].worktree else { return nil }
-        return liveWorktree(path).flatMap { LiveRowWords($0) }
+        return liveWorktree(path)?.historyWords
     }
 
     /// Whether the rows say whose they are, which takes more than one worktree.
     private var namesWorktrees: Bool { liveWorktrees.count > 1 && fileScope == nil }
-
-    /// A worktree's badge on its row: its branch's, in the color it has in
-    /// history, or where its detached `HEAD` is, with a dashed edge. The row
-    /// of the worktree in the window has none, because the commit its line
-    /// runs to has the branch's filled badge and the ring (decision 178). A
-    /// jj workspace's badge is its name, which no commit has.
-    private func badge(of worktree: Worktree, isOwn: Bool) -> CommitRowContent.Badge? {
-        if let workspace = worktree.jjWorkspace {
-            return CommitRowContent.Badge(title: workspace + "@", kind: isOwn ? .currentWorkspace : .workspace)
-        }
-        guard !isOwn else { return nil }
-        guard let branch = worktree.branch else {
-            guard worktree.head != nil else { return nil }
-            return CommitRowContent.Badge(title: worktree.title, kind: .otherDetachedHead, namesWorktree: true)
-        }
-        let upstream = history?.refs.refs.first { $0.name == branch }?.upstream
-        let tracks = upstream.flatMap { upstream in history?.refs.refs.contains { $0.name == upstream } == true ? upstream : nil }
-        return CommitRowContent.Badge(title: Ref.shortName(branch), kind: .branch, refName: branch, tracks: tracks, namesWorktree: true)
-    }
 
     /// What a git worktree's row says about its uncommitted files.
     private func uncommittedContent(_ worktree: LiveWorktree) -> CommitRowContent {
@@ -342,12 +341,11 @@ extension RepositoryModel {
             )
         }
         let count = worktree.facts.uncommittedFiles
-        var files = switch count {
+        let files = switch count {
         case 0: "No uncommitted files"
         case 1: "1 uncommitted file"
         default: "\(count.formatted()) uncommitted files"
         }
-        if worktree.stagedFiles > 0 { files += ", \(worktree.stagedFiles.formatted()) staged" }
         let isWarning = unfinished?.hasConflicts == true
         return CommitRowContent(
             shortID: "",
@@ -379,11 +377,19 @@ extension RepositoryModel {
         if worktree.facts.isStale { files = "working copy stale, " + files }
         // A fix for a conflict says which (decision 145).
         let resolving = isOwn ? resolvingChange.map { "Resolving \($0.letters)" } : nil
-        let subject = resolving ?? workspace?.subject ?? ""
+        let description = workspace?.subject ?? ""
+        let badges = workspace.map { [CommitRowContent.Badge(title: $0.name + "@", kind: isOwn ? .currentWorkspace : .workspace)] } ?? []
+        let filesFirst = files.prefix(1).uppercased() + files.dropFirst()
+        // What an agent says follows the files, as in a git worktree's row, and
+        // takes the description's room and the conflict's.
+        if fileScope == nil, worktree.historyWords != nil {
+            return CommitRowContent(shortID: "", badges: badges, subject: resolving ?? filesFirst, body: description.isEmpty ? nil : description)
+        }
+        let subject = resolving ?? description
         return CommitRowContent(
             shortID: "",
-            badges: workspace.map { [CommitRowContent.Badge(title: $0.name + "@", kind: isOwn ? .currentWorkspace : .workspace)] } ?? [],
-            subject: subject.isEmpty ? files.prefix(1).uppercased() + files.dropFirst() : subject,
+            badges: badges,
+            subject: subject.isEmpty ? filesFirst : subject,
             body: subject.isEmpty ? nil : "· \(files)",
             conflict: isOwn ? workingCopyConflict : workspace.flatMap { otherWorkingCopyConflict($0) }
         )
@@ -408,16 +414,21 @@ extension RepositoryModel {
 }
 
 private extension LiveWorktree {
-    /// What its row draws itself, rather than leave to the view that shows
-    /// what an agent says.
-    var drawn: LiveWorktree {
+    /// What its row draws itself.
+    struct Drawn: Equatable {
+        var worktree: LiveWorktree
+        /// Whether a view after that shows what an agent says, which changes
+        /// without the row.
+        var hasWords: Bool
+    }
+
+    var drawn: Drawn {
         var drawn = self
-        // Whether there are words from an agent decides who draws the row.
         drawn.agent = nil
         drawn.facts.agent = nil
         drawn.facts.upstream = nil
         drawn.facts.aheadOfMain = nil
-        drawn.stagedFiles = LiveRowWords(self) == nil ? stagedFiles : -1
-        return drawn
+        drawn.stagedFiles = 0
+        return Drawn(worktree: drawn, hasWords: historyWords != nil)
     }
 }

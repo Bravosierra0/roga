@@ -31,7 +31,7 @@ The box as it was had three styles of button, a line of text above the message t
 - An empty box is 106 points tall, 21 fewer than before, with the same three lines of text, since the identity's line took more than the taller row and the space around the text do.
 - With history at its default widest, 500 points, every button but Commit has its words. In a window of 1440 points New commit says New, and in a new window of 1280 Generate is an icon as well.
 - Amend is one press and a choice, and is in the same place whether or not Commit can run. Commit's chevron is gray until there's something to commit, since it has only Commit and Commit and push.
-- The count has the files that aren't tracked yet but not their lines, which Roga doesn't read (as under Untracked). An agent that wrote five new files shows `5 files` until they're staged, and then their lines too.
+- The count has untracked files' lines too, since [decision 181](0181-say-how-much-is-uncommitted-first-in-every-worktrees-row.md).
 - The name a commit goes out as isn't in words in the box any more. Someone who uses the global identity everywhere loses a line they never needed, and someone who doesn't has to know that the tinted person means someone else, as in the title row and the sidebar.
 - `CommitComposer.chip` is gone, and `kind` says New, First or Amend. `BoxRowFit` picks the words by measuring them, and a test checks each button against its measured width.
 

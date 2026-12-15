@@ -140,8 +140,7 @@ struct BoxToolStyle: ButtonStyle {
 // MARK: The count
 
 /// How much is uncommitted: how many files, each counted once, and the lines
-/// added and removed in them, staged or not. Untracked files have no lines
-/// until they're staged, since Roga doesn't read them to count.
+/// added and removed in them, staged, unstaged or untracked.
 struct ChangeCount: Equatable {
     var files: Int
     var added: Int

@@ -149,7 +149,8 @@ struct CommitComposerTests {
         #expect(paths(work.changes.loaded?.unstaged) == [])
         #expect(work.model.selectedFile.file?.path == "a-new.txt")
         #expect(work.model.selectedFile.group == .untracked)
-        #expect(work.model.rowContent(0).subject?.contains("1 staged") == true)
+        // The row for all of it says the same, staged or not.
+        #expect(work.model.rowContent(0).subject == "3 uncommitted files")
 
         await settled(work)
         let status = try await work.model.session.status(in: work.path)
@@ -334,15 +335,17 @@ struct CommitComposerTests {
         let lines = WorktreeChanges.Group.allCases.flatMap { work.changes.loaded?[$0] ?? [] }.compactMap(\.lines)
         #expect(count.added == lines.reduce(0) { $0 + $1.added })
         #expect(count.removed == lines.reduce(0) { $0 + $1.removed })
-        #expect(count.added > 1)
+        #expect(work.changes.loaded?.untracked.map(\.lines) == [DiffFile.LineCounts(added: 1, removed: 0)])
 
         work.changes.fileList.filter = "nothing has this name"
         work.changes.stageEverything()
         #expect(work.changes.loaded?.staged.map(\.path) == ["README.md", "new.txt"])
         #expect(work.changes.loaded?.unstaged.isEmpty == true)
         #expect(work.changes.loaded?.untracked.isEmpty == true)
-        #expect(work.composer.changeCount?.files == 2)
+        // Staging a new file changes nothing about how much is uncommitted.
+        #expect(work.composer.changeCount == count)
         await settled(work)
+        #expect(work.composer.changeCount?.files == 2)
         #expect(try await git("diff", "--cached", "--name-only", in: work.path) == "README.md\nnew.txt")
         work.changes.unstageEverything()
         #expect(work.changes.loaded?.staged.isEmpty == true)

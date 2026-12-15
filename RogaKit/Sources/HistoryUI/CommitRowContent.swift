@@ -69,10 +69,6 @@ public struct CommitRowContent: Hashable {
         /// remote's bookmark as `name@remote` and says bookmark for branch
         /// (decision 143).
         public var isJJ = false
-        /// Whether it names the worktree whose row it's on rather than a ref,
-        /// which draws its edge dashed, since that row's work isn't a commit
-        /// yet (decision 178).
-        public var namesWorktree = false
 
         /// A bookmark jj has in a state git's branches can't be in.
         public enum JJBookmarkMark: Hashable {
@@ -115,8 +111,7 @@ public struct CommitRowContent: Hashable {
             tracks: String? = nil,
             tracked: Set<String> = [],
             jjBookmark: JJBookmarkMark? = nil,
-            isJJ: Bool = false,
-            namesWorktree: Bool = false
+            isJJ: Bool = false
         ) {
             self.title = title
             self.kind = kind
@@ -127,7 +122,6 @@ public struct CommitRowContent: Hashable {
             self.tracked = tracked
             self.jjBookmark = jjBookmark
             self.isJJ = isJJ
-            self.namesWorktree = namesWorktree
         }
 
         /// The same badge in the colors of its remotes, in the order they take
@@ -293,6 +287,10 @@ public struct CommitRowContent: Hashable {
     /// Whether the row stands for a worktree's uncommitted changes rather than
     /// a commit, which its hollow dot shows.
     public var isWorkingTree: Bool
+    /// Whose row it is, which VoiceOver says first. A worktree's row doesn't
+    /// show it, since its line runs to the commit with the branch's badge
+    /// (decision 181).
+    public var spokenName: String?
     /// What the whole row says under the pointer, for a worktree's row. Nil for
     /// a commit's, where each badge has its own tooltip.
     public var help: String?
@@ -424,8 +422,7 @@ public struct CommitRowContent: Hashable {
     /// What VoiceOver reads for the row. The body comes last, so that it's easy
     /// to move on from.
     var spokenText: String {
-        var parts: [String] = []
-        if let subject { parts.append(subject) }
+        var parts = [spokenName, subject].compactMap(\.self)
         switch conflict {
         case .conflicted: parts.append("conflict")
         case .start: parts.append("conflict starts here")

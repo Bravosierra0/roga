@@ -1245,7 +1245,7 @@ private struct WorktreeRefRow<Clouds: View>: View {
     private var facts: WorktreeFacts { row.worktree.facts }
 
     var body: some View {
-        let words = LiveRowWords(row.worktree)
+        let words = row.worktree.cardWords
         HStack(spacing: RefIcon.gap) {
             mark(words)
                 .frame(width: RefIcon.width)

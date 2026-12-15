@@ -3,11 +3,10 @@ import IconUI
 import MenuUI
 import SwiftUI
 
-/// What an agent is doing in a worktree, after the branch's badge in the
-/// worktree's row at the top of history (decision 176): the sidebar's mark,
-/// what the agent said, with a light running through it while it works
-/// (decision 100), then the one number about the worktree, and how long the agent
-/// has been at it.
+/// What an agent is doing in a worktree, after how many files are uncommitted
+/// in the worktree's row at the top of history (decision 181): a thin line, the
+/// sidebar's mark, what the agent said, with a light running through it while
+/// it works (decision 100), and how long the agent has been at it.
 ///
 /// It reads what it says from the model, so a new line from an agent changes
 /// this view and leaves the list alone.
@@ -21,14 +20,16 @@ struct LiveRowLabel: View {
 
     private static let fontSize: CGFloat = 13
     private static let font = NSFont.systemFont(ofSize: fontSize)
-    /// The room for how long, which every row keeps, so that the numbers
-    /// before it line up.
+    /// The room for how long, which every row keeps, so that the words before
+    /// it end in line.
     private static let timeWidth: CGFloat = 44
+    /// The room after the line, as much as the row leaves before it.
+    private static let lineGap: CGFloat = 10
     /// The room the words keep before how long gives way.
     private static let wordsWidth: CGFloat = 130
 
     var body: some View {
-        if let worktree = model.liveWorktree(worktree), let agent = worktree.agent, let row = LiveRowWords(worktree) {
+        if let worktree = model.liveWorktree(worktree), let agent = worktree.agent, let row = worktree.historyWords {
             TimelineView(agent.minutes) { context in
                 // How long goes first when there's little room, since what the
                 // agent says matters more.
@@ -47,6 +48,11 @@ struct LiveRowLabel: View {
 
     private func line(_ row: LiveRowWords, _ agent: AgentLine, now: Date, showsTime: Bool) -> some View {
         HStack(spacing: 7) {
+            // The separators' gray would hardly show on a selected row.
+            Rectangle()
+                .fill(Color.primary.opacity(0.18))
+                .frame(width: 1, height: 14)
+                .padding(.trailing, Self.lineGap - 7)
             if let mark = row.mark {
                 AgentLineMark(mark: mark, animation: HouseWindowAnimation.forRepository(animationName, on: now))
             }
@@ -58,10 +64,6 @@ struct LiveRowLabel: View {
                     }
                 }
                 .frame(idealWidth: showsTime ? Self.wordsWidth : nil, maxWidth: .infinity, alignment: .leading)
-            if let badge = row.badge {
-                WorktreeBadgeView(badge: badge)
-                    .fixedSize()
-            }
             if showsTime {
                 Text(agent.agents.first.flatMap { AgentLine.time(of: $0, now: now) } ?? "")
                     .font(.system(size: 12))

@@ -103,8 +103,8 @@ final class CommitCellView: NSView {
         }
     }
 
-    /// What the row shows after its badges in place of its subject, for a
-    /// worktree's row that says what an agent does (decision 176).
+    /// What the row shows after its subject in place of its body, for a
+    /// worktree's row that says what an agent does (decision 181).
     var label: NSView? {
         didSet {
             // The label may be in another row's cell by now, the one this cell
@@ -125,7 +125,8 @@ final class CommitCellView: NSView {
         // still has it, until that one gets its own row's.
         guard let label, label.superview === self, let content else { return }
         let layout = CommitRowLayout(content: content, size: bounds.size)
-        label.frame = NSRect(x: layout.subjectX, y: 0, width: max(0, layout.subjectMaxX - layout.subjectX), height: bounds.height)
+        let x = min(layout.subjectX + Self.subjectWidth(of: content) + CommitRowLayout.bodyGap, layout.subjectMaxX)
+        label.frame = NSRect(x: x, y: 0, width: max(0, layout.subjectMaxX - x), height: bounds.height)
     }
 
     /// Shows the worktrees that have no row, or folds them up, for VoiceOver.
@@ -263,13 +264,15 @@ final class CommitCellView: NSView {
         }
         if let fold = content.fold {
             drawFold(fold, title: content.subject ?? "", layout: layout)
-        } else if label == nil, let subject = content.subject, layout.subjectMaxX > layout.subjectX {
+        } else if let subject = content.subject, layout.subjectMaxX > layout.subjectX {
             let style = Self.subjectStyle(of: content)
             if let conflict = content.conflict {
                 drawConflicted(subject, mark: conflict, body: content.body, style: style, layout: layout)
             } else {
                 draw(subject, at: layout.subjectX, width: layout.subjectMaxX - layout.subjectX, style: style)
-                if let body = content.body, !body.isEmpty { drawBody(body, after: subject, in: style, layout: layout) }
+                if label == nil, let body = content.body, !body.isEmpty {
+                    drawBody(body, from: layout.subjectX + Self.subjectWidth(of: content) + CommitRowLayout.bodyGap, maxX: layout.subjectMaxX)
+                }
             }
         }
     }
@@ -311,6 +314,11 @@ final class CommitCellView: NSView {
             : content.isWorkingTree || content.isUndescribed ? Style.uncommittedSubject
             : content.isCurrent ? Style.currentSubject
             : Style.subject
+    }
+
+    /// How much room a row's whole subject takes.
+    private static func subjectWidth(of content: CommitRowContent) -> CGFloat {
+        content.subject.map { CommitRowLayout.width(of: $0, in: subjectStyle(of: content)) } ?? 0
     }
 
     /// What follows a conflicted jj change's subject when where its conflict
@@ -419,13 +427,6 @@ final class CommitCellView: NSView {
         string.draw(with: textFrame(at: x, width: width, style: Style.shortID), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 
-    /// Draws the body in whatever room the subject leaves, if that's enough to
-    /// be worth reading.
-    private func drawBody(_ body: String, after subject: String, in subjectStyle: Style, layout: CommitRowLayout) {
-        let subjectWidth = ceil((subject as NSString).size(withAttributes: subjectStyle.attributes).width)
-        drawBody(body, from: layout.subjectX + subjectWidth + CommitRowLayout.bodyGap, maxX: layout.subjectMaxX)
-    }
-
     /// Draws the body from `x`, if there's enough room before `maxX` to be worth
     /// reading.
     private func drawBody(_ body: String, from x: CGFloat, maxX: CGFloat) {
@@ -456,7 +457,7 @@ final class CommitCellView: NSView {
         NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5).fill()
         (isHovered ? look.text : look.edge).setStroke()
         let edge = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 4.5, yRadius: 4.5)
-        if badge.kind == .mark || badge.namesWorktree { edge.setLineDash([2, 2], count: 2, phase: 0) }
+        if badge.kind == .mark { edge.setLineDash([2, 2], count: 2, phase: 0) }
         edge.stroke()
 
         var textX = rect.minX + padding

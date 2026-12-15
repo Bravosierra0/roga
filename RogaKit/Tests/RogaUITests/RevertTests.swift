@@ -182,7 +182,7 @@ struct RevertTests {
         #expect(work.composer.action == .init(title: "Commit Revert", isEnabled: true))
         #expect(work.branch.unfinished?.title == "Reverting da9ff973 · ready to commit")
         #expect(work.branch.unfinished?.subject == "Change the app")
-        #expect(work.model.rowContent(0).subject == "Reverting da9ff973 · 1 uncommitted file, 1 staged")
+        #expect(work.model.rowContent(0).subject == "Reverting da9ff973 · 1 uncommitted file")
         #expect(!work.model.canRevert)
 
         work.composer.commit()

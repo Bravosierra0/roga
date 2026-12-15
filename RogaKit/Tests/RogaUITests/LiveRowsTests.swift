@@ -87,10 +87,8 @@ struct LiveRowsTests {
         let working = try #require(LiveRowWords(Self.worktree("a", files: 3, agent: .working)))
         #expect(working.mark == .agent(.working))
         #expect(working.words == "Run the tests")
-        #expect(working.badge == .uncommitted(3))
         let waiting = try #require(LiveRowWords(Self.worktree("a", agent: .waiting(.permission))))
         #expect(waiting.words == "Approval required: Run the tests")
-        #expect(waiting.badge == nil)
         #expect(LiveRowWords(Self.worktree("a", files: 3)) == nil)
     }
 
@@ -104,11 +102,20 @@ struct LiveRowsTests {
         #expect(try #require(LiveRowWords(Self.worktree("a", agent: .finished(failed: true)))).mark == .failed)
     }
 
-    /// Conflicts show over an agent at work, and an agent that waits shows over
-    /// them, as on a tab.
+    /// The refs card has room for one thing, so conflicts show over an agent
+    /// at work, and an agent that waits shows over them. A row in history has
+    /// room for both, unless it's a jj change's, which has its own mark.
     @Test func conflictsShowUnlessAnAgentWaits() {
-        #expect(LiveRowWords(Self.worktree("a", files: 1, agent: .working, hasConflicts: true)) == nil)
-        #expect(LiveRowWords(Self.worktree("a", files: 1, agent: .waiting(.question), hasConflicts: true)) != nil)
+        let working = Self.worktree("a", files: 1, agent: .working, hasConflicts: true)
+        let waiting = Self.worktree("a", files: 1, agent: .waiting(.question), hasConflicts: true)
+        #expect(working.cardWords == nil)
+        #expect(waiting.cardWords != nil)
+        #expect(working.historyWords != nil)
+        var workspace = working
+        workspace.facts.worktree.jjWorkspace = "default"
+        #expect(workspace.historyWords == nil)
+        workspace.agent = waiting.agent
+        #expect(workspace.historyWords != nil)
     }
 
     // MARK: In history
@@ -144,11 +151,12 @@ struct LiveRowsTests {
         model.show(liveWorktrees: worktrees)
         #expect(model.topRows == [.worktree(worktrees[2].path)])
         let two = model.rowContent(0)
-        #expect(two.subject == "2 uncommitted files, 1 staged")
-        #expect(two.badges.map(\.title) == ["two"])
-        #expect(two.badges.map(\.kind) == [.branch])
-        // Dashed, since the row isn't a commit.
-        #expect(two.badges.map(\.namesWorktree) == [true])
+        #expect(two.subject == "2 uncommitted files")
+        // Its line runs to the commit with the branch's badge, and only
+        // VoiceOver and the tooltip name it here.
+        #expect(two.badges.isEmpty)
+        #expect(two.spokenText == "two, 2 uncommitted files")
+        #expect(two.help?.hasPrefix("two") == true)
         #expect(two.dot == .hollow)
         #expect(model.workingTreeRow == nil)
 
@@ -162,9 +170,9 @@ struct LiveRowsTests {
         #expect(model.otherWorktree(atRow: 2) == nil)
     }
 
-    /// This worktree's row has no badge, since the commit its line runs to has
-    /// the branch's, filled. Its dot has no ring, and it's the only row whose
-    /// changes the panels show.
+    /// This worktree's row says the same as the others'. Its dot has no ring,
+    /// since `HEAD` is on the commit its line runs to, and it's the only row
+    /// whose changes the panels show.
     @Test func thisWorktreesRowIsAmongThem() async throws {
         var (model, worktrees) = try await makeModel(branches: ["one"])
         worktrees[1].facts.uncommittedFiles = 1
@@ -173,12 +181,11 @@ struct LiveRowsTests {
         #expect(model.topRows == worktrees.map { .worktree($0.path) })
         #expect(model.workingTreeRow == 0)
         let own = model.rowContent(0)
-        #expect(own.subject == "3 uncommitted files, 2 staged")
+        #expect(own.subject == "3 uncommitted files")
         #expect(own.badges.isEmpty)
         #expect(!own.isCurrent)
-        let head = try #require((model.rowOffset..<model.rowCount).first { model.rowContent($0).isCurrent })
-        #expect(model.rowContent(head).badges.filter { $0.kind == .currentBranch }.map(\.namesWorktree) == [false])
-        #expect(model.rowContent(1).badges.map(\.namesWorktree) == [true])
+        #expect((model.rowOffset..<model.rowCount).contains { model.rowContent($0).isCurrent })
+        #expect(model.rowContent(1).badges.isEmpty)
         #expect(model.otherWorktree(atRow: 0) == nil)
     }
 
@@ -186,8 +193,31 @@ struct LiveRowsTests {
         let (model, worktrees) = try await makeModel(branches: [])
         model.show(liveWorktrees: worktrees)
         model.show(uncommittedFiles: 1)
-        #expect(model.rowContent(0).badges.isEmpty)
-        #expect(model.rowContent(0).subject == "1 uncommitted file")
+        #expect(model.rowContent(0).spokenText == "1 uncommitted file")
+    }
+
+    /// How many files are uncommitted comes before what an agent says, so an
+    /// agent that starts or stops moves nothing (decision 181).
+    @Test func anAgentsWordsFollowTheFiles() async throws {
+        var (model, worktrees) = try await makeModel(branches: ["one"])
+        worktrees[1].facts.uncommittedFiles = 2
+        model.show(liveWorktrees: worktrees)
+        #expect(model.agentWords(atRow: 0) == nil)
+        worktrees[1].agent = Self.worktree("a", agent: .working).agent
+        let version = model.historyVersion
+        model.show(liveWorktrees: worktrees)
+        #expect(model.historyVersion != version)
+        let row = model.rowContent(0)
+        #expect(row.subject == "2 uncommitted files")
+        #expect(model.agentWords(atRow: 0)?.words == "Run the tests")
+        #expect(row.spokenText.hasPrefix("one, 2 uncommitted files, Claude Code is working"))
+
+        worktrees[1].facts.hasConflicts = true
+        worktrees[1].facts.unfinished = UnfinishedWork(work: .merge, conflicts: 1)
+        model.show(liveWorktrees: worktrees)
+        #expect(model.rowContent(0).subject == "Merging · 1 conflict")
+        #expect(model.rowContent(0).isWarning)
+        #expect(model.agentWords(atRow: 0) != nil)
     }
 
     @Test func anAgentGivesAWorktreeWithNoChangesARow() async throws {
@@ -200,11 +230,11 @@ struct LiveRowsTests {
         #expect(model.topRows == [.worktree(worktrees[detached].path)])
         let row = model.rowContent(0)
         #expect(row.dot == .small)
-        #expect(row.badges.map(\.kind) == [.otherDetachedHead])
-        #expect(row.badges.map(\.namesWorktree) == [true])
-        #expect(row.badges.first?.title == worktrees[detached].facts.worktree.title)
+        #expect(row.badges.isEmpty)
+        #expect(row.subject == "No uncommitted files")
+        #expect(row.spokenName == worktrees[detached].facts.worktree.title)
         #expect(model.agentWords(atRow: 0)?.words == "Run the tests")
-        #expect(row.subject?.hasPrefix("Claude Code is working") == true)
+        #expect(row.body?.hasPrefix("Claude Code is working") == true)
     }
 
     /// The commit someone reads stays selected as rows come and go above it.
@@ -276,8 +306,7 @@ struct LiveRowsTests {
         #expect(second.selectedRows == [2])
         #expect(second.selectedChanges.isSelected)
         #expect(second.uncommittedFiles == 4)
-        #expect(second.rowContent(2).badges.isEmpty)
-        #expect(second.rowContent(0).badges.map(\.kind) == [.branch])
+        #expect((0..<second.rowOffset).map { second.rowContent($0).subject } == (0..<first.rowOffset).map { first.rowContent($0).subject })
         let version = second.history?.refs
         await second.load()
         #expect(second.history?.refs == version)
@@ -460,8 +489,10 @@ struct CommitTableTopRowsTests {
         list.controller.reloadData()
         let cell = try #require(list.cell(1))
         #expect(label.superview === cell)
-        #expect(label.frame.minX > 0)
-        #expect(label.frame.width > 100)
+        // After the row's subject, which stays.
+        let layout = CommitRowLayout(content: try #require(cell.content), size: cell.bounds.size)
+        #expect(label.frame.minX > layout.subjectX + CommitRowLayout.bodyGap)
+        #expect(label.frame.maxX == layout.subjectMaxX)
         list.controller.reloadData()
         #expect(label.superview === cell)
         #expect(list.cell(1) === cell)

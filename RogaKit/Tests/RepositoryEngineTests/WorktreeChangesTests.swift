@@ -79,6 +79,7 @@ struct WorktreeChangesTests {
         #expect(changes.staged.map(\.path).sorted() == ["both.txt", "mode.sh", "moved-new.txt", "staged-deleted.txt", "staged-new.txt"])
         // Every untracked file is listed, rather than the folder that holds it.
         #expect(changes.untracked.map(\.path) == ["folder/inner/untracked.txt"])
+        #expect(changes.untracked.map(\.lines) == [DiffFile.LineCounts(added: 2, removed: 0)])
         #expect(lines(changes.unstaged, "changed.txt") == DiffFile.LineCounts(added: 1, removed: 1))
         #expect(lines(changes.unstaged, "both.txt") == DiffFile.LineCounts(added: 2, removed: 1))
         #expect(lines(changes.staged, "both.txt") == DiffFile.LineCounts(added: 1, removed: 1))

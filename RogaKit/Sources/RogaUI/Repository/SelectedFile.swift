@@ -361,7 +361,7 @@ final class SelectedFile {
     private static let binaryFileNote = "This is a binary file, so there are no lines to compare."
 
     /// What to say about a file whose patch turned out to have no lines, which
-    /// the list of files couldn't tell, because it doesn't count an untracked
+    /// the list of files couldn't tell, because it doesn't count every untracked
     /// file's lines and is older than the patch.
     private static func note(for patch: FilePatch, of file: DiffFile, from source: PatchSource, isJJ: Bool) -> String {
         if patch.isBinary { return binaryFileNote }
