@@ -184,4 +184,4 @@ Records written before [decision 34](0034-name-the-app-roga.md) call the app yag
 | [174](0174-stop-making-claude-codes-worktrees-jj-workspaces.md) | Stop making Claude Code's worktrees jj workspaces | Accepted |
 | [175](0175-float-the-commit-message-over-a-graph-beside-the-review.md) | Float the commit message over a graph beside the review | Rows for every busy worktree added above the commits, and the refs opened from the branch's name, by [176](0176-a-row-in-history-for-every-busy-worktree-in-place-of-the-tabs.md) |
 | [176](0176-a-row-in-history-for-every-busy-worktree-in-place-of-the-tabs.md) | A row in history for every busy worktree, in place of the tabs | Accepted |
-| [177](0177-open-a-worktree-on-its-uncommitted-changes.md) | Open a worktree on its uncommitted changes | Accepted |
+| [177](0177-open-a-worktree-on-its-changes-or-its-commit.md) | Open a worktree on its changes, or the commit it's on | Accepted |

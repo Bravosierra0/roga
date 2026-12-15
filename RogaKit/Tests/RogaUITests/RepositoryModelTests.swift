@@ -369,13 +369,14 @@ struct RepositoryModelTests {
         #expect(model.selectedFile.file?.path == "new.txt")
     }
 
-    /// With nothing uncommitted, nothing is selected.
-    @Test func aCleanWorktreeOpensOnNothing() async throws {
-        let (model, _) = try await modelOfACopy()
+    /// With nothing uncommitted, it opens on the commit `HEAD` is on.
+    @Test func aCleanWorktreeOpensOnItsCommit() async throws {
+        let (model, repository) = try await modelOfACopy()
+        let head = try #require(try await model.session.refs(in: repository).head)
         await model.appear()
-        #expect(model.selectedRows.isEmpty)
         #expect(!model.selectedChanges.isSelected)
-        #expect(model.selectedCommit.subject == nil)
+        #expect(model.selectedCommit.id == head)
+        #expect(model.selectedRow.flatMap(model.commit(atRow:)) == head)
     }
 
     /// A commit someone asked for before history had loaded stays selected.
