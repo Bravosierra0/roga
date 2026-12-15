@@ -1121,8 +1121,9 @@ final class RepositoryModel {
 
     // MARK: Resetting, checking out and cherry-picking from a menu
 
-    /// Finds out what moving the branch to a commit would come to, and asks how far
-    /// to go. It always asks, because that's where the choice is (decision 33).
+    /// Finds out what moving the branch to a commit would come to, and asks
+    /// whether to keep the changes. It always asks, because that's where the
+    /// choice is (decision 33).
     func askToReset(to id: ObjectID, subject: String?) {
         guard canChangeHistory else { return }
         preparingAction = Task {

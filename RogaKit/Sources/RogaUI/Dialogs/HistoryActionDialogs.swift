@@ -2,9 +2,9 @@ import GitCore
 import RepositoryEngine
 import SwiftUI
 
-/// Moving the branch to a commit, while someone chooses how far that goes
-/// (decision 65). Double-clicking a commit always keeps uncommitted changes, so this
-/// is where the other ways are.
+/// Moving the branch to a commit, while someone chooses whether to keep the
+/// changes (decision 185). Double-clicking a commit always keeps uncommitted
+/// changes, so this is where they can be discarded.
 struct PendingReset: Equatable {
     var commitSwitch: CommitSwitch
     var subject: String?
@@ -13,17 +13,31 @@ struct PendingReset: Equatable {
     /// How many files have uncommitted changes.
     var uncommittedFiles: Int
     /// Whether git couldn't list the uncommitted files, so there may be some
-    /// that Hard would throw away.
-    var filesAreUnknown = false
+    /// that discarding would throw away.
+    var filesAreUnknown: Bool
     /// What's picked so far. This lives with the question rather than in the view,
     /// so that a button reads it when it's pressed.
-    var mode = ResetMode.keep
+    var mode: ResetMode
 
-    /// What can be picked. Staged and unstaged changes only mean something for going
-    /// back: across a branch that has diverged, they would also undo whatever's on
-    /// the other side.
+    init(commitSwitch: CommitSwitch, subject: String?, commits: [ListedCommit], uncommittedFiles: Int, filesAreUnknown: Bool = false) {
+        self.commitSwitch = commitSwitch
+        self.subject = subject
+        self.commits = commits
+        self.uncommittedFiles = uncommittedFiles
+        self.filesAreUnknown = filesAreUnknown
+        mode = commitSwitch.goesBack ? .soft : .keep
+    }
+
+    /// Whether there are uncommitted changes, or may be.
+    private var mayHaveUncommittedChanges: Bool { uncommittedFiles > 0 || filesAreUnknown }
+
+    /// What can be picked: keeping the changes, then discarding them. Going back
+    /// keeps the commits' changes too, staged. Across a branch that has diverged,
+    /// staging those would also undo whatever's on the other side, so the choice
+    /// is only about uncommitted changes, and with none there isn't one.
     var modes: [ResetMode] {
-        commitSwitch.goesBack ? [.keep, .soft, .mixed, .hard] : [.keep, .hard]
+        if commitSwitch.goesBack { return [.soft, .hard] }
+        return mayHaveUncommittedChanges ? [.keep, .hard] : [.keep]
     }
 
     /// Picks the way `step` rows from what's picked, staying where it is at either end.
@@ -36,40 +50,65 @@ struct PendingReset: Equatable {
     var isDestructive: Bool {
         switch mode {
         case .keep: commitSwitch.lostCount > 0
-        case .soft, .mixed: false
-        case .hard: commitSwitch.lostCount > 0 || uncommittedFiles > 0 || filesAreUnknown
+        case .soft: false
+        case .hard: commitSwitch.lostCount > 0 || mayHaveUncommittedChanges
         }
     }
 
     /// Whether what's picked gives up commits, but saves what they changed.
     var isPartlyDestructive: Bool {
-        (mode == .soft || mode == .mixed) && commitSwitch.lostCount > 0
+        mode == .soft && commitSwitch.lostCount > 0
     }
-}
 
-extension ResetMode {
-    var title: String {
-        switch self {
+    /// The name of a way's row.
+    func title(_ mode: ResetMode) -> String {
+        switch mode {
+        case .soft: "Keep changes"
         case .keep: "Keep uncommitted changes"
-        case .soft: "Keep the commits' changes, staged"
-        case .mixed: "Keep the commits' changes, unstaged"
-        case .hard: "Discard everything"
+        case .hard: commitSwitch.goesBack ? "Discard changes" : "Discard uncommitted changes"
         }
     }
 
-    var summary: String {
-        switch self {
-        case .keep: "Updates files to match the selected commit and preserves uncommitted changes."
-        case .soft: "Moves the branch to the selected commit. Keeps the working files and staging as they are."
-        case .mixed: "Keeps the working files. Changes relative to the selected commit are unstaged."
-        case .hard: "The files and the index change to match the commit, and uncommitted changes are lost."
+    /// What a way does to the commits and the files.
+    func summary(_ mode: ResetMode) -> String {
+        let taken = commitSwitch.takenOff ?? .init(commits: 0, files: 0)
+        let commits = taken.commits == 1 ? "1 commit" : "\(taken.commits.formatted()) commits"
+        switch mode {
+        case .soft:
+            return taken.commits == 1
+                ? "Turns 1 commit into staged changes. Your files don't change."
+                : "Squashes \(commits) into one set of staged changes. Your files don't change."
+        case .keep:
+            return "Files change to match this commit, and your uncommitted changes stay."
+        case .hard where commitSwitch.goesBack:
+            let files = taken.files == 1 ? "1 file" : "\(taken.files.formatted()) files"
+            return [
+                taken.files == 0 ? "Discards \(commits)." : "Discards \(commits) with changes to \(files).",
+                whereTheCommitsStay,
+                filesAreUnknown ? "Any uncommitted changes are lost." : uncommittedFiles > 0 ? "Your uncommitted changes are lost." : nil,
+            ].compactMap(\.self).joined(separator: " ")
+        case .hard:
+            return "Files change to match this commit, and your uncommitted changes are lost."
+        }
+    }
+
+    /// Where the commits that come off the branch still are, or nil when some of
+    /// them are nowhere else, which the dialog's message says.
+    private var whereTheCommitsStay: String? {
+        guard let taken = commitSwitch.takenOff, commitSwitch.lostCount == 0 else { return nil }
+        let they = taken.commits == 1 ? "The commit is" : "The commits are"
+        return switch taken.holder {
+        case .remote(let name): "\(they) still on \(name)."
+        case .remotes: "\(they) still on a remote."
+        case nil: "\(they) still on another branch or a tag."
         }
     }
 }
 
-/// Asks how far to move the branch, with a row for each way, and shows the exact
+/// Asks whether to keep the changes, with a row for each way, and shows the exact
 /// command for what's picked (decision 29). The up and down arrow keys pick, and
-/// Return runs it unless it can't be brought back.
+/// Return runs it unless it can't be brought back. With nothing to choose, there
+/// are no rows.
 struct ResetChoiceSheet: View {
     /// The question as it was asked, for while the sheet closes and it's gone.
     let asked: PendingReset
@@ -79,19 +118,21 @@ struct ResetChoiceSheet: View {
 
     var body: some View {
         DialogSheet(content: model.dialog(for: choice)) {
-            VStack(spacing: 6) {
-                ForEach(choice.modes, id: \.self) { mode in
-                    row(mode)
+            if choice.modes.count > 1 {
+                VStack(spacing: 6) {
+                    ForEach(choice.modes, id: \.self) { mode in
+                        row(mode)
+                    }
                 }
-            }
-            .background {
-                // Keys with no view of their own, for moving through the rows.
-                Group {
-                    Button("") { model.pendingReset?.move(by: -1) }.keyboardShortcut(.upArrow, modifiers: [])
-                    Button("") { model.pendingReset?.move(by: 1) }.keyboardShortcut(.downArrow, modifiers: [])
+                .background {
+                    // Keys with no view of their own, for moving through the rows.
+                    Group {
+                        Button("") { model.pendingReset?.move(by: -1) }.keyboardShortcut(.upArrow, modifiers: [])
+                        Button("") { model.pendingReset?.move(by: 1) }.keyboardShortcut(.downArrow, modifiers: [])
+                    }
+                    .opacity(0)
+                    .accessibilityHidden(true)
                 }
-                .opacity(0)
-                .accessibilityHidden(true)
             }
         }
     }
@@ -102,9 +143,9 @@ struct ResetChoiceSheet: View {
             model.pendingReset?.mode = mode
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                Text(mode.title)
+                Text(choice.title(mode))
                     .fontWeight(.medium)
-                Text(mode.summary)
+                Text(choice.summary(mode))
                     .font(.system(size: 12.5))
                     .foregroundStyle(DialogColors.note)
                     .fixedSize(horizontal: false, vertical: true)
@@ -126,8 +167,8 @@ struct ResetChoiceSheet: View {
 }
 
 extension RepositoryModel {
-    /// Says what moving the branch does and what it loses, with the choice of how
-    /// far it goes above the buttons.
+    /// Says what moving the branch loses, with the choice of keeping the changes
+    /// above the buttons. The title already says where the branch goes.
     func dialog(for pending: PendingReset) -> DialogContent {
         let commitSwitch = pending.commitSwitch
         let short = commitSwitch.shortCommit
@@ -135,7 +176,7 @@ extension RepositoryModel {
         var name = "HEAD"
         if case .movingBranch(let branch) = commitSwitch.way { name = Ref.shortName(branch) }
 
-        var sentences: [DialogText] = ["\(code: name) moves to \(code: short)."]
+        var sentences: [DialogText] = []
         if !commitSwitch.goesBack {
             sentences.append("\(code: short) is outside the current history of \(code: name). Resetting switches the branch to the selected commit's history.")
         }
@@ -160,7 +201,7 @@ extension RepositoryModel {
         return DialogContent(
             id: "reset",
             title: "Reset \(name) to \(short)?",
-            message: .sentences(sentences),
+            message: sentences.isEmpty ? nil : .sentences(sentences),
             cards: cards,
             note: note,
             terminal: [.command(commitSwitch.resetting(pending.mode).arguments)],

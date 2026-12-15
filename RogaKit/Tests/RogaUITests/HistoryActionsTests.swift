@@ -358,13 +358,19 @@ struct HistoryActionsTests {
         return try #require(work.model.pendingReset)
     }
 
-    @Test func aResetOffersEveryWayWhenTheBranchIsGoingBack() async throws {
+    @Test func goingBackKeepsOrDiscardsTheChanges() async throws {
         let work = try await worktree()
         let pending = try await askToReset(work, to: addTheApp)
-        #expect(pending.modes == [.keep, .soft, .mixed, .hard])
+        #expect(pending.modes == [.soft, .hard])
+        #expect(pending.modes.map(pending.title) == ["Keep changes", "Discard changes"])
+        #expect(pending.modes.map(pending.summary) == [
+            "Turns 1 commit into staged changes. Your files don't change.",
+            "Discards 1 commit with changes to 1 file. The commit is still on origin.",
+        ])
         let dialog = work.model.dialog(for: pending)
         #expect(dialog.title == "Reset main to \(addTheApp.hex.prefix(8))?")
-        #expect(dialog.terminal == [.command(["reset", "--keep", addTheApp.hex])])
+        #expect(dialog.message == nil)
+        #expect(dialog.terminal == [.command(["reset", "--soft", addTheApp.hex])])
         #expect(dialog.buttons.map(\.kind) == [.secondary, .primary])
         guard case .reset = try #require(work.model.dialog) else {
             Issue.record("It isn't the sheet with the choice.")
@@ -385,39 +391,43 @@ struct HistoryActionsTests {
         let work = try await worktree()
         _ = try await askToReset(work, to: addTheApp)
         work.model.pendingReset?.move(by: -1)
-        #expect(work.model.pendingReset?.mode == .keep)
+        #expect(work.model.pendingReset?.mode == .soft)
         for _ in 0..<5 { work.model.pendingReset?.move(by: 1) }
         #expect(work.model.pendingReset?.mode == .hard)
         work.model.pendingReset?.move(by: -1)
-        #expect(work.model.pendingReset?.mode == .mixed)
+        #expect(work.model.pendingReset?.mode == .soft)
     }
 
-    @Test func goingAcrossToAnotherLineOnlyKeepsOrDiscards() async throws {
+    /// Staging the commits' changes there would undo what's on the other line,
+    /// so only the uncommitted ones are there to keep.
+    @Test func goingAcrossToAnotherLineKeepsOrDiscardsOnlyWhatsUncommitted() async throws {
         let work = try await worktree()
+        try write("mine\n", to: "README.md", in: work)
+        await changedBehindItsBack(work)
         let pending = try await askToReset(work, to: addNotes)
-        #expect(pending.modes == [.keep, .hard])
+        #expect(pending.mode == .keep)
+        #expect(pending.modes.map(pending.title) == ["Keep uncommitted changes", "Discard uncommitted changes"])
         #expect(work.model.dialog(for: pending).message?.plain.contains("is outside the current history of main") == true)
     }
 
-    @Test func softLeavesTheCommitsChangesStaged() async throws {
+    @Test func goingAcrossWithNothingUncommittedHasNothingToChoose() async throws {
         let work = try await worktree()
+        let pending = try await askToReset(work, to: addNotes)
+        #expect(pending.modes == [.keep])
+        #expect(work.model.dialog(for: pending).terminal == [.command(["reset", "--keep", addNotes.hex])])
+    }
+
+    @Test func keepingLeavesTheCommitsChangesStagedAndTheRestAsTheyWere() async throws {
+        let work = try await worktree()
+        try write("mine\n", to: "README.md", in: work)
+        await changedBehindItsBack(work)
         _ = try await askToReset(work, to: addTheApp)
-        work.model.pendingReset?.mode = .soft
         work.model.confirmReset()
         await settled(work)
         #expect(try await head(work) == addTheApp)
         #expect(try await git("diff", "--cached", "--name-only", in: work.path) == "src/app.txt")
-    }
-
-    @Test func mixedLeavesTheCommitsChangesUnstaged() async throws {
-        let work = try await worktree()
-        _ = try await askToReset(work, to: addTheApp)
-        work.model.pendingReset?.mode = .mixed
-        work.model.confirmReset()
-        await settled(work)
-        #expect(try await head(work) == addTheApp)
-        #expect(try await git("diff", "--cached", "--name-only", in: work.path).isEmpty)
-        #expect(try await git("diff", "--name-only", in: work.path) == "src/app.txt")
+        #expect(try await git("diff", "--name-only", in: work.path) == "README.md")
+        #expect(try read("README.md", in: work) == "mine\n")
     }
 
     @Test func hardThrowsAwayWhatsUncommittedAndSaysSoInRed() async throws {
@@ -428,6 +438,7 @@ struct HistoryActionsTests {
         pending.mode = .hard
         #expect(pending.isDestructive)
         #expect(work.model.dialog(for: pending).buttons.map(\.kind) == [.secondary, .destructive])
+        #expect(pending.summary(.hard) == "Discards 1 commit with changes to 1 file. The commit is still on origin. Your uncommitted changes are lost.")
         #expect(work.model.dialog(for: pending).note?.plain == "1 file has uncommitted changes.")
 
         work.model.pendingReset?.mode = .hard
@@ -448,9 +459,10 @@ struct HistoryActionsTests {
         #expect(pending.uncommittedFiles == 0)
         pending.mode = .hard
         #expect(pending.isDestructive)
+        #expect(pending.summary(.hard) == "Discards 1 commit. The commit is still on origin. Any uncommitted changes are lost.")
         #expect(work.model.dialog(for: pending).buttons.map(\.kind) == [.secondary, .destructive])
         #expect(work.model.dialog(for: pending).note?.plain == "Couldn't check for uncommitted changes.")
-        pending.mode = .keep
+        pending.mode = .soft
         #expect(!pending.isDestructive)
     }
 
@@ -462,10 +474,31 @@ struct HistoryActionsTests {
         await changedBehindItsBack(work)
         var pending = try await askToReset(work, to: changeTheApp)
         #expect(pending.commits == [ListedCommit(hash: String(onlyHere.hex.prefix(8)), subject: "Only here")])
-        #expect(pending.isDestructive)
-        pending.mode = .soft
         #expect(!pending.isDestructive)
         #expect(pending.isPartlyDestructive)
+        pending.mode = .hard
+        #expect(pending.isDestructive)
+        // The message says it's nowhere else, so the row doesn't say where it is.
+        #expect(pending.summary(.hard) == "Discards 1 commit with changes to 1 file.")
+        #expect(work.model.dialog(for: pending).message?.plain.contains("1 commit isn't on a remote, another branch or a tag") == true)
+    }
+
+    @Test func aResetSaysWhatItSquashesAndWhereTheCommitsStillAre() async throws {
+        let work = try await worktree()
+        try write("new\n", to: "README.md", in: work)
+        try await git("commit", "--quiet", "--all", "--message=Not pushed", in: work.path)
+        try await git("branch", "spare", in: work.path)
+        await changedBehindItsBack(work)
+        var pending = try await askToReset(work, to: addTheApp)
+        #expect(pending.commitSwitch.takenOff == .init(commits: 2, files: 2))
+        #expect(pending.summary(.soft) == "Squashes 2 commits into one set of staged changes. Your files don't change.")
+        #expect(pending.summary(.hard) == "Discards 2 commits with changes to 2 files. The commits are still on another branch or a tag.")
+
+        // A branch on the remote that isn't this one's upstream.
+        try await git("update-ref", "refs/remotes/origin/spare", "spare", in: work.path)
+        pending = try await askToReset(work, to: addTheApp)
+        #expect(pending.commitSwitch.takenOff?.holder == .remotes)
+        #expect(pending.summary(.hard) == "Discards 2 commits with changes to 2 files. The commits are still on a remote.")
     }
 
     // MARK: Going to a commit, and making things there
