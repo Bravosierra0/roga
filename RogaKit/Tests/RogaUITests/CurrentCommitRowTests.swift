@@ -101,14 +101,16 @@ struct CurrentCommitRowTests {
         #expect(!other.fontDescriptor.symbolicTraits.contains(.bold))
     }
 
-    @Test func aBoldBadgeIsWideEnoughForItsTitle() throws {
+    /// The current branch's badge is filled rather than bold (decision 182), so
+    /// it's as wide as another with the same name.
+    @Test func theCurrentBranchsBadgeHasTheOthersWeight() throws {
         let size = NSSize(width: 1200, height: 28)
-        let bold = try #require(CommitRowLayout(content: CommitRowContent(shortID: "a", badges: [Self.currentBranch]), size: size).badges.first)
-        let regular = try #require(CommitRowLayout(content: CommitRowContent(shortID: "a", badges: [Self.otherBranch]), size: size).badges.first)
-        #expect(bold.width > regular.width)
+        let current = try #require(CommitRowLayout(content: CommitRowContent(shortID: "a", badges: [Self.currentBranch]), size: size).badges.first)
+        let other = try #require(CommitRowLayout(content: CommitRowContent(shortID: "a", badges: [Self.otherBranch]), size: size).badges.first)
+        #expect(current.width == other.width)
         let style = CommitCellView.BadgeLook.of(Self.currentBranch).style
         let title = (Self.currentBranch.title as NSString).size(withAttributes: style.attributes).width
-        #expect(bold.width >= title + CommitRowLayout.badgePadding * 2)
+        #expect(current.width >= title + CommitRowLayout.badgePadding * 2)
     }
 
     // MARK: The ring

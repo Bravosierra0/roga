@@ -654,10 +654,11 @@ final class CommitCellView: NSView {
         private static let plainEdge = GitColors.color(light: 0xBDBDB8, dark: 0x62625C)
 
         /// The branch checked out here, or a detached `HEAD`, filled in its
-        /// remote's color.
+        /// remote's color. Its name has the other badges' weight, since the
+        /// fill sets it apart (decision 182).
         private static func here(_ slot: Int?) -> BadgeLook {
             let remote = GitColors.remote(slot)
-            return BadgeLook(fill: remote.fill, edge: remote.fill, text: GitColors.onCurrent, weight: .bold, cloudsTakeText: true)
+            return BadgeLook(fill: remote.fill, edge: remote.fill, text: GitColors.onCurrent, cloudsTakeText: true)
         }
 
         /// Another local branch, outlined in its remote's color, or ink on gray

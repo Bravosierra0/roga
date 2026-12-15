@@ -329,7 +329,7 @@ Sizes are explicit points on the Mac scale, not text styles. The iPhone guidance
 - **Secondary** (regular, 12): Secondary text, labels on outlined buttons and hunk buttons, and menu details.
 - **Button** (medium, 12): Contextual actions and small Settings buttons. The message box's row is half a point larger, with only Commit in medium.
 - **Note** (regular, 12.5, with 3 points of extra line spacing): Descriptions in dialogs. Help under a setting or a Settings heading is 13, as large as the setting's name, with 4 points of extra line spacing, so its lines are 19.5 points apart, and gray sets it apart rather than size. Every setting on a row has help.
-- **Badge** (medium, 11): Text on history badges. The current branch's badge is bold, and marks are regular.
+- **Badge** (medium, 11): Text on history badges, the current branch's included. Marks are regular.
 - **Mono ID** (SF Mono regular, 11.5): Short commit IDs in history, in the tertiary label color, and hashes on dialog cards.
 - **Code** (the code font, 12 by default): Diff lines and command blocks. Line numbers are one point smaller, in monospaced digits.
 
@@ -398,7 +398,7 @@ Controls are quiet until pointed at. At rest, most buttons are words or plain ic
 
 ### Chips
 
-- **History badges:** 18 points tall with 6 points of padding and a 5-point radius. The current branch's badge is filled with Current Branch Green and has bold white text. Other local branches are white with a gray edge (`#BDBDB8`, or `#62625C` in dark) and Other Branch Teal text, and remote branches and tags have gray text. A remote's name follows its branch's after a thin divider, with a cloud for each remote that has the branch. The badge under the pointer gets an edge in its text color.
+- **History badges:** 18 points tall with 6 points of padding and a 5-point radius. The current branch's badge is filled with Current Branch Green and has white text, in the other badges' weight (decision 182). Other local branches are white with a gray edge (`#BDBDB8`, or `#62625C` in dark) and Other Branch Teal text, and remote branches and tags have gray text. A remote's name follows its branch's after a thin divider, with a cloud for each remote that has the branch. The badge under the pointer gets an edge in its text color.
 - **Counts:** Ahead and behind counts sit in the branch bar with 15-point arrows and monospaced digits. They are semibold Ember Orange when a click would run and gray otherwise.
 
 ### Cards / Containers
