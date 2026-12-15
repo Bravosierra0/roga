@@ -276,7 +276,7 @@ struct CommitKindMenu: View {
         if Self.hasMenu(kind) {
             Menu {
                 Toggle(CommitComposer.Kind.new.title, isOn: Binding { !composer.isAmending } set: { _ in composer.setAmending(false) })
-                Toggle(amendTitle, isOn: Binding { composer.isAmending } set: { _ in composer.setAmending(true) })
+                Toggle(CommitComposer.Kind.amendItem, isOn: Binding { composer.isAmending } set: { _ in composer.setAmending(true) })
                     .keyboardShortcut(RepositoryCommands.amendShortcut)
             } label: {
                 label
@@ -294,11 +294,6 @@ struct CommitKindMenu: View {
                 .foregroundStyle(.secondary)
                 .fixedSize()
         }
-    }
-
-    /// Amend with the commit, whichever is chosen now.
-    private var amendTitle: String {
-        composer.changes.loaded?.head.map { CommitComposer.Kind.amend(String($0.hex.prefix(8))).title } ?? "Amend"
     }
 
     private var label: some View {

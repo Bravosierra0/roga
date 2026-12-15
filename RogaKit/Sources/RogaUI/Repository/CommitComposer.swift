@@ -90,7 +90,7 @@ final class CommitComposer {
         /// short hash.
         case amend(String)
 
-        /// What the row says, and the menu's rows in the same words.
+        /// What the row says.
         var title: String {
             switch self {
             case .new: "New commit"
@@ -107,6 +107,10 @@ final class CommitComposer {
             case .amend: "Amend"
             }
         }
+
+        /// What the menu's item for amending says. The hash comes once it's
+        /// chosen, since a hash there doesn't say which commit it is.
+        static let amendItem = "Amend the last commit"
     }
 
     /// The message, which is what the box edits.
