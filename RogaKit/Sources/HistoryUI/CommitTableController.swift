@@ -300,7 +300,12 @@ public final class CommitTableController: NSObject, NSTableViewDataSource, NSTab
     /// Command-clicking one selects it alone, and otherwise it's left out of
     /// what's selected with it. The row that shows the rest of the worktrees
     /// can't be selected, so the arrow keys go past it.
+    ///
+    /// Something always stays selected: a click below the last row, or a
+    /// Command-click on the only selected row, changes nothing (decision 177).
+    /// The model can still select nothing, as while history loads.
     public func tableView(_ tableView: NSTableView, selectionIndexesForProposedSelection proposed: IndexSet) -> IndexSet {
+        guard !proposed.isEmpty else { return selectedRows }
         let before = source.rowsBeforeCommits()
         guard before > 0 else { return proposed }
         let worktrees = proposed.intersection(IndexSet(integersIn: 0..<before))
@@ -313,7 +318,8 @@ public final class CommitTableController: NSObject, NSTableViewDataSource, NSTab
         }
         let added = proposed.subtracting(selectedRows)
         if added.count == 1, let row = added.first, worktrees.contains(row), !isFoldRow(row) { return added }
-        return proposed.subtracting(worktrees)
+        let commits = proposed.subtracting(worktrees)
+        return commits.isEmpty ? selectedRows : commits
     }
 
     /// Whether a row shows the rest of the worktrees, or folds them up.

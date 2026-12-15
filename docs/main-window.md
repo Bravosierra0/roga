@@ -110,14 +110,11 @@ Nothing here adds a question to pull or push, and checkout only asks before it w
 
 - Whether organizations' groups can be dragged into another order, and whether their labels show avatars, which takes the network.
 - How often the sidebar updates the uncommitted counts of repositories that aren't showing.
-- Whether a worktree with uncommitted changes opens with their row selected.
-- Whether untracked files show how many lines they have, which takes reading each one.
 - Whether blame has options, such as ignoring whitespace, following lines moved from other files, and skipping the commits listed in `.git-blame-ignore-revs`, and whether a run's popover can show the history of its lines with `git log -L`.
 - Whether a folder has a history too, as the roadmap has it.
 - Whether a remote's branch can be reviewed too, and whether the refs card's arrow keys go to stashes and submodules now that clicking one shows it.
 - Whether a submodule that isn't checked out gets a button that checks it out, which `git submodule update --init` would do, and which downloads it.
 - How wide the commit panel is by default, and whether it can be hidden.
-- Whether a worktree opens with `HEAD` selected, rather than with nothing selected.
 - Whether going to another commit should stay on the same file, if the commit changed it, rather than selecting the first one.
 - Whether the diff's tabs should be as wide as they are in a terminal, which is 8 columns.
 - How Roga asks for a passphrase when someone asks for a fetch, pull or push.

@@ -16,6 +16,8 @@ Selecting that row lists the files with `git status` and reads the first one's d
 
 **A worktree the window has shown before keeps what was selected.**
 
+**A click can't leave history with nothing selected.** A click on the empty space below the last commit, or a Command-click on the only selected row, keeps the selection. Both used to clear it, as they do in other Mac lists, and that only emptied the panels: no command needs an empty selection. Roga itself still selects nothing when it has nothing to select, as while history loads or when a stash is showing.
+
 ## What we left out
 
 - Selecting the row at once and reading the files once history has loaded. The row would look selected over empty panels for that second.

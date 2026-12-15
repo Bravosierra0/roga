@@ -428,6 +428,29 @@ struct CommitTableWorkingTreeSelectionTests {
         #expect(propose(IndexSet([0, 2, 3]), to: controller) == IndexSet(integer: 0))
     }
 
+    /// A click below the last row proposes selecting nothing, and so does
+    /// Command-clicking the only selected row.
+    @Test func somethingStaysSelected() {
+        let controller = makeController()
+        for rows in [IndexSet(integer: 0), IndexSet(integer: 4), IndexSet(2...5)] {
+            controller.select(rows: rows)
+            #expect(propose([], to: controller) == rows)
+        }
+        // With nothing selected, as before history has loaded, there's nothing
+        // to keep.
+        controller.select(row: nil)
+        #expect(propose([], to: controller) == [])
+    }
+
+    /// Shift-clicking from one worktree's row to another's leaves out every row
+    /// between them, since none can be one of several.
+    @Test func aRunOfOnlyWorktreesKeepsTheSelectedOne() {
+        let controller = makeController()
+        controller.source.rowsBeforeCommits = { 3 }
+        controller.select(row: 0)
+        #expect(propose(IndexSet(0...2), to: controller) == IndexSet(integer: 0))
+    }
+
     @Test func itsSelectedAloneAsUsual() {
         let controller = makeController()
         controller.select(row: 4)
