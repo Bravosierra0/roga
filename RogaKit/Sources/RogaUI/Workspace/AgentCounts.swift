@@ -1,24 +1,24 @@
 import AgentHooks
 import Foundation
 
-/// How many of a repository's agents are in one state, and where, for the row
-/// along the top of the window (decision 176).
+/// How many of a repository's agents are in one state that asks something of
+/// someone, and where, for the row along the top of the window (decisions 176
+/// and 187).
 struct AgentCount: Equatable, Identifiable {
     /// The states, in the order in which they need someone.
     enum State: Int, CaseIterable {
         case waiting
         /// The agent's turn ended with an error.
         case stopped
-        case working
         /// The agent's turn ended since someone last looked.
         case finished
 
-        /// The state of a session that's doing something, or has finished.
+        /// The state of a session that has something for someone to do or look
+        /// at. One that's working doesn't, and its row in history says so.
         init?(_ phase: AgentPhase) {
             switch phase {
-            case .idle: return nil
+            case .idle, .working: return nil
             case .waiting: self = .waiting
-            case .working: self = .working
             case .finished(let failed): self = failed ? .stopped : .finished
             }
         }
@@ -38,7 +38,7 @@ struct AgentCount: Equatable, Identifiable {
     var agents: Int { places.map(\.summary.sessions).reduce(0, +) }
 
     /// The words after the mark, as in "1 needs approval", "2 waiting for
-    /// you" or "3 working". Agents that wait for an answer and agents that wait
+    /// you" or "3 finished". Agents that wait for an answer and agents that wait
     /// for approval are counted together, as waiting.
     var words: String {
         let count = agents.formatted()
@@ -47,20 +47,20 @@ struct AgentCount: Equatable, Identifiable {
             return "\(count) \(agents == 1 ? "needs" : "need") approval"
         case .waiting: return "\(count) waiting for you"
         case .stopped: return "\(count) stopped"
-        case .working: return "\(count) working"
         case .finished: return "\(count) finished"
         }
     }
 
     /// The worktree a click shows: the one whose agent has been at it longest,
     /// or the next one when that's what the window already shows, so that
-    /// clicking again goes through all of them.
+    /// clicking again goes through all of them. It's nil when the window shows
+    /// the only one, since there's nowhere to go then.
     ///
     /// - Parameter shown: The folder of the worktree whose row is selected in
     ///   history, or nil while something else is.
     func destination(from shown: String?) -> String? {
         guard let index = places.firstIndex(where: { $0.worktree == shown }) else { return places.first?.worktree }
-        return places[(index + 1) % places.count].worktree
+        return places.count > 1 ? places[(index + 1) % places.count].worktree : nil
     }
 
     /// The tooltip: what the agents in each worktree are doing, on a line each,
@@ -77,8 +77,8 @@ struct AgentCount: Equatable, Identifiable {
 }
 
 extension AgentMonitor {
-    /// How many agents are in each state in some worktrees, without the
-    /// states nobody's in. What has finished counts until someone looks at its
+    /// How many agents are in each state that needs someone in some worktrees,
+    /// without the states nobody's in. What has finished counts until someone looks at its
     /// worktree, as its mark shows until then.
     func counts(forWorktrees paths: [String], in list: RepositoryList) -> [AgentCount] {
         var places: [AgentCount.State: [AgentCount.Place]] = [:]

@@ -32,7 +32,9 @@ struct RepositoryBarTests {
 
     private var paths: [String] { [main.path, fixLogin.path, search.path] }
 
-    @Test func countsTheAgentsInEachStateTheOnesThatNeedSomeoneFirst() {
+    /// The ones that work ask nothing of anyone, and their rows in history say
+    /// what they're doing (decision 187).
+    @Test func countsTheAgentsThatNeedSomeoneTheMostPressingFirst() {
         let (monitor, list) = monitor([
             ("UserPromptSubmit", "a", main, 0, nil),
             ("UserPromptSubmit", "b", main, 10, nil),
@@ -43,11 +45,11 @@ struct RepositoryBarTests {
             ("SessionStart", "e", search, 50, nil),
         ])
         let counts = monitor.counts(forWorktrees: paths, in: list)
-        #expect(counts.map(\.words) == ["1 needs approval", "2 working", "1 finished"])
-        #expect(counts.map { $0.places.map(\.worktree) } == [[fixLogin.path], [main.path], [search.path]])
+        #expect(counts.map(\.words) == ["1 needs approval", "1 finished"])
+        #expect(counts.map { $0.places.map(\.worktree) } == [[fixLogin.path], [search.path]])
         // What finished counts until someone looks.
         monitor.markSeen(worktree: search.path)
-        #expect(monitor.counts(forWorktrees: paths, in: list).map(\.words) == ["1 needs approval", "2 working"])
+        #expect(monitor.counts(forWorktrees: paths, in: list).map(\.words) == ["1 needs approval"])
     }
 
     @Test func oneWorktreeCanHaveAgentsInSeveralStates() {
@@ -58,8 +60,8 @@ struct RepositoryBarTests {
             ("StopFailure", "c", main, 30, nil),
         ])
         let counts = monitor.counts(forWorktrees: paths, in: list)
-        #expect(counts.map(\.state) == [.waiting, .stopped, .working])
-        #expect(counts.map(\.words) == ["1 needs approval", "1 stopped", "1 working"])
+        #expect(counts.map(\.state) == [.waiting, .stopped])
+        #expect(counts.map(\.words) == ["1 needs approval", "1 stopped"])
         #expect(counts[1].help(now: start.addingTimeInterval(600)) { _ in "main" } == "main: Claude Code stopped with an error")
     }
 
@@ -90,10 +92,20 @@ struct RepositoryBarTests {
         #expect(count.destination(from: fixLogin.path) == search.path)
     }
 
+    /// A click there would do nothing, so the count isn't a button.
+    @Test func theOnlyOneHasNowhereToGoFromItsOwnRow() throws {
+        let (monitor, list) = monitor([("PermissionRequest", "a", search, 10, "Bash")])
+        let count = try #require(monitor.counts(forWorktrees: paths, in: list).first)
+        #expect(count.destination(from: search.path) == nil)
+        #expect(count.destination(from: main.path) == search.path)
+        // At another row in the same worktree, it goes to the one with its changes.
+        #expect(count.destination(from: nil) == search.path)
+    }
+
     @Test func theCountsFollowTheSwitchForAgents() {
         let (defaults, name) = AgentTestSupport.defaults()
         defer { AgentTestSupport.remove(defaults, named: name) }
-        let (monitor, list) = monitor([("UserPromptSubmit", "a", fixLogin, 0, nil)])
+        let (monitor, list) = monitor([("PermissionRequest", "a", fixLogin, 0, "Bash")])
         func words() -> [String] {
             let repository = list.repositories[0]
             return RepositoryBar(
@@ -108,7 +120,7 @@ struct RepositoryBarTests {
                 marks: AgentMarksSetting(store: defaults)
             ).counts.map(\.words)
         }
-        #expect(words() == ["1 working"])
+        #expect(words() == ["1 needs approval"])
         defaults.set(false, forKey: AgentPreferences.usesAgentsKey)
         #expect(words() == [])
     }

@@ -7,10 +7,10 @@ import SwiftUI
 
 /// The repository the window shows, at the start of the row along its top: its
 /// name, which opens a menu of its worktrees, and how many of its agents are
-/// waiting, working and finished (decision 176).
+/// waiting, stopped and finished (decisions 176 and 187).
 ///
 /// It works out what agents are doing in its own body, so that a mark changing
-/// redraws this rather than the whole window. While one works or waits, it also
+/// redraws this rather than the whole window. While one waits, it also
 /// redraws as that agent reaches another minute, so that the tooltips say for how
 /// long.
 struct RepositoryBar: View {
@@ -125,24 +125,21 @@ struct RepositoryBar: View {
                 let help = count.help(now: now) { path in
                     repository.worktrees.first { $0.path == path }?.title ?? path
                 }
+                let destination = count.destination(from: model?.selectedChanges.isSelected == true ? shown : nil)
                 AgentCountButton(
                     count: count,
                     showsWords: showsWords,
                     help: help,
-                    animation: HouseWindowAnimation.forRepository(repository.folderName, on: now)
-                ) {
-                    go(to: count)
-                }
+                    animation: HouseWindowAnimation.forRepository(repository.folderName, on: now),
+                    action: destination.map { worktree in { go(to: worktree) } }
+                )
             }
         }
         .fixedSize()
     }
 
-    /// Goes to the row of the worktree whose agent has been in that state
-    /// longest.
-    private func go(to count: AgentCount) {
-        let isAtRow = model?.selectedChanges.isSelected == true
-        guard let worktree = count.destination(from: isAtRow ? shown : nil) else { return }
+    /// Goes to a worktree's row in history.
+    private func go(to worktree: String) {
         // Another worktree's row is selected as it shows.
         if worktree == shown { model?.goToWorkingTreeRow() } else { actions.show(worktree) }
     }
@@ -193,40 +190,52 @@ private struct RepositoryNameButton: View {
 }
 
 /// How many agents are in a state, after that state's mark. A click goes to the
-/// row of the one that has been in it longest.
+/// row of the one that has been in it longest. With nowhere to go, it's only
+/// words, and doesn't light up under the pointer (decision 187).
 private struct AgentCountButton: View {
     let count: AgentCount
     let showsWords: Bool
     let help: String
     let animation: HouseWindowAnimation
-    let action: () -> Void
+    /// Goes to the row, or nil when the window is already there.
+    let action: (() -> Void)?
     @State private var isHovering = false
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                AgentLineMark(mark: mark, animation: animation)
-                Text(showsWords ? count.words : count.agents.formatted())
-                    .font(.system(size: 13))
-                    .monospacedDigit()
-                    .foregroundStyle(tone)
-                    .lineLimit(1)
+        Group {
+            if let action {
+                Button(action: action) { label }
+                    .buttonStyle(.plain)
+            } else {
+                label
+                    .accessibilityElement(children: .ignore)
             }
-            .padding(.horizontal, 9)
-            .titleRowButton(isHovering: isHovering)
         }
-        .buttonStyle(.plain)
+        // Outside both, so that the gray comes back under a pointer that
+        // stays, once there's somewhere to go again.
         .onHover { isHovering = $0 }
         .help(help)
         .accessibilityLabel(count.words)
         .accessibilityValue(help)
     }
 
+    private var label: some View {
+        HStack(spacing: 6) {
+            AgentLineMark(mark: mark, animation: animation)
+            Text(showsWords ? count.words : count.agents.formatted())
+                .font(.system(size: 13))
+                .monospacedDigit()
+                .foregroundStyle(tone)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 9)
+        .titleRowButton(isHovering: isHovering && action != nil)
+    }
+
     private var mark: AgentLine.Mark {
         switch count.state {
         case .waiting: .agent(count.places.first?.summary.state ?? .waiting(.permission))
         case .stopped: .failed
-        case .working: .agent(.working)
         case .finished: .agent(.finished)
         }
     }
@@ -236,7 +245,7 @@ private struct AgentCountButton: View {
         switch count.state {
         case .waiting: AnyShapeStyle(AgentColors.warn)
         case .stopped: AnyShapeStyle(Palette.red)
-        case .working, .finished: AnyShapeStyle(.primary)
+        case .finished: AnyShapeStyle(.primary)
         }
     }
 }

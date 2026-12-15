@@ -6,7 +6,7 @@ The layout follows the Claude and ChatGPT apps. A sidebar on the left has rows f
 
 ```text
 ┌──────────────────────────────┬─────────────────────────────────────────────────────────────┐
-│ ● ● ●  ◧                     │ ⌂ agents-demo ⌄ ┊ ◌ 1 needs approval  ✻ 1 working     ☺  ⌕  │
+│ ● ● ●  ◧                     │ ⌂ agents-demo ⌄ ┊ ◌ 1 needs approval                  ☺  ⌕  │
 ├──────────────────────────────┼─────────────────────────────────────────────────────────────┤
 │ + Add Repositories           │ ⑂ main ⌄  up to date with ☁ origin           ↓3 ↑1 ⇣ ⑂ ┊ ≡  │
 │ ⚙ Settings                   │ ○ [main] 3 uncommitted files                                │
