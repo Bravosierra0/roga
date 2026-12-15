@@ -566,11 +566,13 @@ struct ChangedFileRow: View {
         case .conflicted: "Conflict in \(file.path)"
         case .other(let letter): "\(letter) \(file.path)"
         }
-        guard file.status != .untracked, file.status != .conflicted else { return change }
+        guard file.status != .conflicted else { return change }
         if file.isSubmodule {
             return change + ", a submodule" + (file.submoduleLabel.map { ", " + $0.spoken } ?? "")
         }
         guard let lines = file.lines else { return change + ", a binary file" }
+        // An untracked file's can be too many to count.
+        if file.status == .untracked, lines.added == 0 { return change }
         return change + ", \(lines.added) lines added and \(lines.removed) removed"
     }
 }

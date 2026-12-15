@@ -257,7 +257,7 @@ The frontmatter gives each color in the light appearance, with a `-dark` token f
 
 **Key Characteristics:**
 
-- Neutral gray surfaces, one-point separator lines, and no shadows on anything that sits in the window.
+- Neutral gray surfaces, one-point separator lines, and no shadows on anything that sits in the window, except the message box that floats over the graph.
 - One action color, Ember Orange, used only where a click runs something now.
 - Meaning colors for Git (lanes, branches, what was added or removed, conflict sides) come from the chosen theme, Monokai or Xcode, in both appearances.
 - The system font at explicit Mac point sizes, with 13 as the body size, and SF Mono for anything typed.
@@ -282,8 +282,8 @@ The palette is gray almost everywhere, with Ember Orange for action, an amber an
 
 These come from the color theme chosen in Settings › Appearance (decision 71). The values here are Monokai's, the default. The Xcode theme gives each role its nearest Xcode syntax color in Display P3, darkened in light mode until a lane clears 3:1 against a row and a selected row, and text clears 4.5:1.
 
-- **Current Branch Green** (`current-branch`, `current-branch-dark`): The current branch wherever it shows: its filled badge in history, the ring around the commit `HEAD` is on, and its icon in the refs panel.
-- **Other Branch Teal** (`other-branch`, `other-branch-dark`): The name of any other local branch, on its badge and in the refs panel.
+- **Current Branch Green** (`current-branch`, `current-branch-dark`): The current branch wherever it shows: its filled badge in history, the ring around the commit `HEAD` is on, and its fill in the refs card.
+- **Other Branch Teal** (`other-branch`, `other-branch-dark`): The name of any other local branch, on its badge and in the refs card.
 - **Added Green** (`added`, `added-dark`) and **Removed Rose** (`removed`, `removed-dark`): What was added and what was removed, commits ahead of and behind the upstream, and conflicts. Removed Rose also fills a destructive button.
 - **The lane colors:** the graph takes turns with eight colors, each with a light and a dark value. In Monokai they are pink (`#DB1C61` / `#FF3478`), sky (`#10819E` / `#66D9EF`), green (`#608A00` / `#A6E22E`), violet (`#7240C0` / `#AE81FF`), yellow (`#968505` / `#E6DB74`), blue (`#2552AA` / `#6796E6`), stone (`#676450` / `#A59F85`) and seafoam (`#0D906D` / `#A1EFE4`). Neither theme has an orange among its lanes.
 - **Diff tints:** an added line sits on its theme green at 14% with a solid bar beside it, and a removed line sits on its theme red at 14% with stripes beside it. Changed words get the same color at 28%.
@@ -293,7 +293,7 @@ These come from the color theme chosen in Settings › Appearance (decision 71).
 ### Neutral
 
 - **Window White** (`surface`, `surface-dark`): Panels, panel headers, the branch bar, dialogs in light mode, and the plain fill of a history badge.
-- **Title Row Gray** (`title-row`, `title-row-dark`): The 44-point band along the top of the window, under the worktrees' tabs and the refs panel's commands. It's close to the sidebar's gray, so that the selected white tab stands out against it.
+- **Title Row Gray** (`title-row`, `title-row-dark`): The 44-point band along the top of the window, behind the repository's name and its agents' counts. It's close to the sidebar's gray, so that the two frame the window's content.
 - **Separator Gray** (`separator`, `separator-dark`): Every one-point line between sections, under headers and around outlined controls.
 - **Ink** (`ink`, `ink-dark`, `on-ink-dark`): The strongest mark that isn't a color. It fills the main button in a dialog or Settings, outlines a picked card, and thickens a divider to two points while it's being dragged.
 - **Hover and selection fills** (`row-hover`, `row-selection`, `button-hover`, `button-pressed` and their dark tokens): Black in light mode and white in dark mode at low opacity, so they darken or lighten whatever is behind them. A row under the pointer takes 7.5%, a selected row 11%, a button under the pointer 10% in light and 15% in dark, and a pressed button 13% and 20%.
@@ -327,9 +327,9 @@ Sizes are explicit points on the Mac scale, not text styles. The iPhone guidance
 - **Emphasis** (medium, 13): Panel titles, dialog buttons, segments and the repository's name in the title row.
 - **Body** (regular, 13): The base size for rows, tabs, commit subjects, menus, the branch name and dialog text.
 - **Secondary** (regular, 12): Secondary text, labels on outlined buttons and hunk buttons, and menu details.
-- **Button** (medium, 12): The Commit and Generate buttons, contextual actions and small Settings buttons.
+- **Button** (medium, 12): Contextual actions and small Settings buttons. The message box's row is half a point larger, with only Commit in medium.
 - **Note** (regular, 12.5, with 3 points of extra line spacing): Descriptions in dialogs. Help under a setting or a Settings heading is 13, as large as the setting's name, with 4 points of extra line spacing, so its lines are 19.5 points apart, and gray sets it apart rather than size. Every setting on a row has help.
-- **Badge** (medium, 11): Text on history badges. The current branch's badge is bold, and marks are regular.
+- **Badge** (medium, 11): Text on history badges, the current branch's included. Marks are regular.
 - **Mono ID** (SF Mono regular, 11.5): Short commit IDs in history, in the tertiary label color, and hashes on dialog cards.
 - **Code** (the code font, 12 by default): Diff lines and command blocks. Line numbers are one point smaller, in monospaced digits.
 
@@ -341,38 +341,37 @@ Sizes are explicit points on the Mac scale, not text styles. The iPhone guidance
 
 ## Layout
 
-The window has three columns. The sidebar on the left is 312 points wide by default and can be dragged from 256 to 560. The middle column holds history above and the panels for the selected commit, changes or branch below, split at a divider that both panels can maximize or minimize, with each panel at least 100 points tall. The refs panel on the right is 288 points wide by default, at most 560, and the middle column keeps at least 400. A new window opens at 1,280 by 800 points, or as much of that as the screen has, and the window's minimum size is 720 by 480.
+The window has a sidebar and one wide column. The sidebar on the left is 312 points wide by default and can be dragged from 256 to 560, and the rest of the window keeps at least 400. It holds history and, beside or below it, the panels for the selected commit, changes or branch, split at a divider, with each panel at least 100 points tall. A new window opens at 1,280 by 800 points, or as much of that as the screen has, and the window's minimum size is 720 by 480.
 
-A 44-point title row runs along the top of the middle and right columns, holding the worktrees as 32-point tabs. Under it, a 44-point branch bar holds the branch and what acts on it. Panel headers are also 44 points tall, with 10 points of padding at each side, a title on the left and 32-point icon buttons on the right. Headings that stay in view while a list scrolls are 32 points tall.
+A 44-point title row runs along the top of that column, with the repository's name and how many of its agents are waiting, working and finished. While the panels are below history, a 44-point branch bar under it holds the branch and what acts on it. Panel headers are also 44 points tall, with 10 points of padding at each side, a title on the left and 32-point icon buttons on the right. Headings that stay in view while a list scrolls are 32 points tall.
 
 Rows are dense and fixed in height. A history row is 28 points, a sidebar row 32 points, or 52 when it has a second line, a file row 24, a refs row 28, or 40 with a subtitle, and a menu command 28. A Settings row is as tall as its words or its control, whichever is taller.
 
-Spacing comes from a small set of steps: 2, 4, 6, 8, 10, 12, 14 and 16 points, with 8 the most common gap between items in a row and 0 between stacked sections that a line separates. Cards use 10 points above and below and 14 at the sides. Popovers are 280 to 400 points wide with a 16-point inset. Dialogs are 520 points wide, with 16 points above, 18 at the sides and 14 below. Settings is a sheet of 880 by 613 points that separates things with space and no lines (decision 129). A setting that stands on its own leads a group with a semibold name, and the settings that go with it come under it with regular names. Groups are 40 points apart, the settings in a group and a heading and its first row 24, and help sits 4 points under a regular name and 6 under a semibold one. Its sidebar puts 16 more points between groups of pages, and the line under the page's title shows only while the page is scrolled.
+Spacing comes from a small set of steps: 2, 4, 6, 8, 10, 12, 14 and 16 points, with 8 the most common gap between items in a row and 0 between stacked sections that a line separates. Cards use 10 points above and below and 14 at the sides. Popovers are 280 to 400 points wide with a 16-point inset, and the refs card is 476. Dialogs are 520 points wide, with 16 points above, 18 at the sides and 14 below. Settings is a sheet of 880 by 613 points that separates things with space and no lines (decision 129). A setting that stands on its own leads a group with a semibold name, and the settings that go with it come under it with regular names. Groups are 40 points apart, the settings in a group and a heading and its first row 24, and help sits 4 points under a regular name and 6 under a semibold one. Its sidebar puts 16 more points between groups of pages, and the line under the page's title shows only while the page is scrolled.
 
-There are no breakpoints. The window resizes its columns and panels, the sidebar hides with the standard button and shortcut, and anything that doesn't fit fades at its edge rather than wrapping.
+There is one breakpoint. The files and the diff are beside history when the middle of the window is at least 677 points wide, and under it otherwise (decision 175). Apart from that, the window resizes its columns and panels, the sidebar hides with the standard button and shortcut, and anything that doesn't fit fades at its edge rather than wrapping.
 
 ## Elevation & Depth
 
-Roga is flat, and it lifts only what floats. Panels, rows, cards, headers and the sidebar never cast shadows. Depth inside the window comes from one-point separator lines and from steps of gray: the title row and sidebar are a shade darker than the white panels, and cards are a shade darker than the dialog around them. Things that float above the window, such as popovers, the dropdown list and the refs panel's pill, get a shadow, and so do a few tiny controls that are raised by design: the selected segment, a switch's knob and the selected worktree tab.
+Roga is flat, and it lifts only what floats. Panels, rows, cards, headers and the sidebar never cast shadows. Depth inside the window comes from one-point separator lines and from steps of gray: the title row and sidebar are a shade darker than the white panels, and cards are a shade darker than the dialog around them. Things that float above the window, such as popovers and the dropdown list, get a shadow, and so does the composer, which floats over the graph that scrolls under it, and so do a few tiny controls that are raised by design: the selected segment and a switch's knob.
 
 ### Shadow Vocabulary
 
 - **Raised control** (black at 8%, 1-point blur, 1 point down): The selected segment in a segmented control.
 - **Knob** (black at 25%, 1-point blur, 1 point down; the slider's knob is black at 30% with a 1.5-point blur): Switch and slider knobs.
-- **Selected tab** (black at 12% in light and 40% in dark, 2-point blur, no offset): The worktree tab that's showing.
-- **Floating pill** (black at 12%, 5-point blur, 2 points down): The pill that points to a branch scrolled out of view in the refs panel.
-- **Card popover** (black at 30%, 12-point blur, 6 points down, with black at 12%, 1-point blur, 1 point down along the edge; 70% and 40% in dark): The branch row's popovers, New Branch, New Worktree, Add Repositories, the identity popover with its keys and New Key, a program's copies, and the agent popover that Generate, Resolve and Fix open, which Roga draws as cards in borderless windows of their own, with a 1-point line of 8% black (10% white in dark) around them (decision 139).
+- **Composer** (black at 14%, 8-point blur, 3 points down, with the card popover's edge shadow; 45% in dark): The message box and the branch's strip at the foot of the graph, with the card popover's 1-point line around them (decision 175). It's fainter than a popover's, because the composer stays.
+- **Card popover** (black at 30%, 12-point blur, 6 points down, with black at 12%, 1-point blur, 1 point down along the edge; 70% and 40% in dark): The refs card, the agent's popover, New Branch, New Worktree, Add Repositories, the identity popover with its keys and New Key, a program's copies, and the agent popover that Generate, Resolve and Fix open, which Roga draws as cards in borderless windows of their own, with a 1-point line of 8% black (10% white in dark) around them (decision 139).
 - **System float**: The other popovers are standard `NSPopover`s, and the dropdown list is a borderless panel with the system's window shadow. Roga doesn't draw its own shadow for these.
 
 ### Named Rules
 
-**The Hairline Rule.** Two things in the window are separated by a one-point line or a step of gray, never by a shadow. Settings, which has room to spare, separates its settings with space alone.
+**The Hairline Rule.** Two things in the window are separated by a one-point line or a step of gray, never by a shadow. The composer is the one exception: history scrolls under it, so a line alone would read as the edge of another panel. Nothing else in the window gets one. Settings, which has room to spare, separates its settings with space alone.
 
 **The Glow Is Not a Shadow Rule.** The soft glow around the front of an agent's light exists only while the light moves. It isn't used to lift anything.
 
 ## Shapes
 
-Corners are continuous, the Mac's squircle curve, on every rounded shape Roga draws. The radius grows with the size of the thing it rounds: 3 points for a changed word in a diff, 5 for a history badge, 6 for file and refs rows and hunk buttons, 7 for a history selection, outlined and Commit buttons and an agent's outline, 8 for 32-point icon buttons, sidebar rows, tabs, fields and dropdowns, 9 for dialog buttons and menu highlights, 10 for segment strips, picker cards and Setup's buttons, and 12 for cards, notices and the dropdown list. A switch, a slider's track and the refs panel's pill are capsules, and knobs, the finished dot and radio buttons are circles.
+Corners are continuous, the Mac's squircle curve, on every rounded shape Roga draws. The radius grows with the size of the thing it rounds: 3 points for a changed word in a diff, 5 for a history badge, 6 for file and refs rows and hunk buttons, 7 for a history selection, outlined and Commit buttons and an agent's outline, 8 for 32-point icon buttons, sidebar rows, fields and dropdowns, 9 for dialog buttons and menu highlights, 10 for segment strips, picker cards and Setup's buttons, and 12 for cards, notices and the dropdown list. A switch and a slider's track are capsules, and knobs, the finished dot and radio buttons are circles.
 
 Lines are one point wide by default, in Separator Gray. A picked card has a two-point ink line (1.5 points on the choice sheets), a destructive outline is one point in Removed Rose, and a mark badge in history has a dashed edge. The graph draws lines 1.5 points wide with round caps, dots with a 4-point radius, and a 6-point ring around the commit `HEAD` is on.
 
@@ -391,7 +390,7 @@ Controls are quiet until pointed at. At rest, most buttons are words or plain ic
 - **Shape:** continuous corners, 7 points on 22- and 26-point buttons and 9 on 28-point dialog buttons.
 - **Run (primary):** Ember Orange filled with white medium 12-point text. The Commit button is 26 points tall, and the next step in a panel header is 22, with 8 points of padding at each side. Under the pointer and when pressed, a white overlay lightens the fill by 12% and 22%.
 - **Dialog primary:** Ink filled with white text in light mode and near-black text in dark mode, 28 points tall, medium 13-point text and 12 points of padding at each side. Secondary dialog buttons are filled with Dialog Secondary gray, a destructive one with Removed Rose, and a partly destructive one has a one-point rose outline. A pressed dialog or Settings button dims to 75% opacity, and a disabled one to 45%.
-- **Agent:** A secondary button with a one-point Ember Orange line at about half strength and no icon. The words say who does the work, as in Generate with Claude or Fix with Claude (decision 68). When the pointer arrives, a light runs once around the line and the line brightens. While the agent works, the light loops. Under Reduce Motion the light stays still and the line is simply brighter.
+- **Agent:** A secondary button with a one-point Ember Orange line at about half strength and no icon. The words say who does the work, as in Generate with Claude or Fix with Claude (decision 68). In the message box's row, Generate is flat and has the agent's icon until the pointer arrives, and the line comes with it (decision 180). When the pointer arrives, a light runs once around the line and the line brightens. While the agent works, the light loops. Under Reduce Motion the light stays still and the line is simply brighter.
 - **Icon:** 32 points square with an 8-point radius, or 24 points for a dialog's close button and a copy button. The icon is 16 points in the secondary label color, turning primary on hover, with the button hover fill behind it. A button that's turned on looks pressed. Disabled icons dim to 40%.
 - **Outlined:** 22 points tall with a one-point Separator Gray outline and regular 12-point text. In the diff header it grows to 28 points and drops the outline.
 - **Words only:** Heading and row buttons, such as Stage All, Discard All… or Show Sides, are plain text that gets a 5-point gray fill on hover. Discard and other destructive words are in Removed Rose.
@@ -399,7 +398,7 @@ Controls are quiet until pointed at. At rest, most buttons are words or plain ic
 
 ### Chips
 
-- **History badges:** 18 points tall with 6 points of padding and a 5-point radius. The current branch's badge is filled with Current Branch Green and has bold white text. Other local branches are white with a gray edge (`#BDBDB8`, or `#62625C` in dark) and Other Branch Teal text, and remote branches and tags have gray text. A remote's name follows its branch's after a thin divider, with a cloud for each remote that has the branch. The badge under the pointer gets an edge in its text color.
+- **History badges:** 18 points tall with 6 points of padding and a 5-point radius. The current branch's badge is filled with Current Branch Green and has white text, in the other badges' weight (decision 182). Other local branches are white with a gray edge (`#BDBDB8`, or `#62625C` in dark) and Other Branch Teal text, and remote branches and tags have gray text. A remote's name follows its branch's after a thin divider, with a cloud for each remote that has the branch. The badge under the pointer gets an edge in its text color.
 - **Counts:** Ahead and behind counts sit in the branch bar with 15-point arrows and monospaced digits. They are semibold Ember Orange when a click would run and gray otherwise.
 
 ### Cards / Containers
@@ -420,13 +419,15 @@ Controls are quiet until pointed at. At rest, most buttons are words or plain ic
 ### Navigation
 
 - **Sidebar:** the system's sidebar, a shade darker than the panels, with Add Repositories and Settings at its top and repositories grouped by organization below. Rows are 32 points, or 52 with a second line that shows only while there's something to say (decision 48). A row under the pointer takes the row hover fill, and a selected row the selection fill, both with an 8-point radius. The agent's mark sits in a 24-point column at the right of the row, and the row's commands replace it on hover.
-- **Worktree tabs:** 32 points tall in the title row, with regular 13-point labels. The selected tab is white (a 23% gray in dark mode) with a one-point gray edge and the selected-tab shadow, so it stands out from the title row's gray. When the pointer is on a branch in the refs panel that a worktree has checked out, that worktree's tab lights up in the branch's color, with a 14% fill and a 1.5-point ring that pulses once, and the pointer on a tab lights up its branch's row in return (decision 119).
+- **Repository name:** in the title row, at 13 points semibold after its folder icon, with a chevron. It takes the icon button's hover fill in a 32-point box and opens a menu of the worktrees. After a 16-point separator come the counts of agents, each a 14-point mark and 13-point words that are Agent Amber while one waits (decision 176).
+- **Worktree rows:** history's first rows, 28 points tall, one for each worktree with something going on. Each has a hollow dot, a line in its lane's color down to its commit, the branch's badge, and its words at 13 points: amber for an agent that waits, red for conflicts and gray otherwise (decision 176).
+- **Refs card:** 476 points wide, with a 44-point field at its top, 32-point headings, 28-point rows, and a 42-point foot of plain buttons (decision 176).
 - **Branch bar:** 44 points on white, on one line at 13 points as in the sidebar: the branch's name, then how far it is from its upstream in gray and lowercase, then an 18-point separator and the agent's name and a colon before its words in gray. A section that opens a popover or a menu gets the icon button's hover fill under the pointer, in a 32-point box with an 8-point radius and 8 points of padding, and the pressed fill while its popover is open (decision 138).
 - **Menus:** commands are 28 points tall at 13 points, with a highlight inset 6 points and rounded 9. Branch names in menus are bold rather than marked with an icon (decision 77).
 
 ### Commit Graph
 
-The graph is drawn in AppKit, in columns 12 points apart, up to 10 columns wide. Lines are 1.5 points wide with round caps and run down to their parent in their lane's color (decision 42). A commit is a dot with a 4-point radius. The commit `HEAD` is on has a 6-point ring in Current Branch Green, and lines stop short of the ring. The uncommitted row has a hollow dot and gray words. Commits the checked-out branch is missing, which a pull would bring in, are drawn with their lines and dots at 35% opacity. Lines that are cut short end in small arrows.
+The graph is drawn in AppKit, in columns 12 points apart, up to 10 columns wide. Lines are 1.5 points wide with round caps and run down to their parent in their lane's color (decision 42). A commit is a dot with a 4-point radius. The commit `HEAD` is on has a 6-point ring in Current Branch Green, and lines stop short of the ring. A worktree's row has a hollow dot and gray words, and its line runs down to the commit it's on. Commits the checked-out branch is missing, which a pull would bring in, are drawn with their lines and dots at 35% opacity. Lines that are cut short end in small arrows.
 
 ### Agent Mark and Agent Line
 
@@ -448,7 +449,7 @@ In the About window the house stands on a hill in the landing page's dusk, drawn
 
 ### Motion
 
-Motion is short and eased out. Fades and fills take 0.12 to 0.2 seconds, a chevron turns in 0.18 seconds, and panels resize in 0.22 seconds. Counts change with a snappy numeric transition. Larger arrivals, such as a sidebar row appearing or a Setup screen sliding in, use smooth curves of 0.35 to 0.6 seconds. Every animation has a Reduce Motion version: movement is removed or becomes a fade, and anything that loops holds a still frame.
+Motion is short and eased out. Fades and fills take 0.12 to 0.2 seconds, a chevron turns in 0.18 seconds, and panels resize in 0.22 seconds. The refs card slides out of the branch's name as a drawer does in 0.2 seconds. Counts change with a snappy numeric transition. Larger arrivals, such as a sidebar row appearing or a Setup screen sliding in, use smooth curves of 0.35 to 0.6 seconds. Every animation has a Reduce Motion version: movement is removed or becomes a fade, and anything that loops holds a still frame.
 
 ## Do's and Don'ts
 
@@ -468,7 +469,7 @@ Motion is short and eased out. Fades and fills take 0.12 to 0.2 seconds, a chevr
 
 - **Don't** use Ember Orange for decoration, for status, or as a lane color, and don't use it on a count whose click Git would refuse.
 - **Don't** use the system accent color for selection. It's for keyboard focus and the history row whose menu is open.
-- **Don't** put shadows on panels, rows, cards or headers. Only popovers, the dropdown list, the refs pill and raised controls such as knobs, segments and the selected tab float.
+- **Don't** put shadows on panels, rows, cards or headers. Only popovers, the dropdown list, the refs pill, the composer over the graph and raised controls such as knobs, segments and the selected tab float.
 - **Don't** mark an agent's work with sparkles, a purple and pink gradient, or a glowing border that moves at rest. An agent's command gets the still orange line and its own words (decision 68).
 - **Don't** use web views, or glass buttons in the window's chrome. Icon buttons are plain icons that get a gray square under the pointer.
 - **Don't** use Logo Orange (`#D54802`) for interface controls. It belongs to the mark, the app icon and the house.

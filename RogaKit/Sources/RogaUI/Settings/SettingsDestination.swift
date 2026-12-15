@@ -26,7 +26,7 @@ enum SettingsSubpage: String {
 /// Where Settings opens: one of its pages, an agent's own page, custom
 /// agents' too, which belongs to Agents, or a page that opens from a row,
 /// such as Repository overrides. Commands elsewhere in Roga open Settings at
-/// the setting they're about, such as Agent Settings… after Generate fails.
+/// the setting they're about, such as Agent Settings… after Describe fails.
 enum SettingsDestination: Equatable {
     case page(SettingsPage)
     case agent(AgentID)

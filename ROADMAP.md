@@ -28,13 +28,13 @@ Release 1 is for someone who works in the terminal and keeps Roga open next to i
 
 It was planned as a read-only viewer, and it grew while it was built. Several of these changes came forward from release 2, and reverting a commit wasn't planned for any release. Besides keeping the commit-graph file up to date (decision 6), Roga changes the repository in these ways:
 
-- Double-clicking a branch's badge in history or its row in the refs panel checks that branch out with `git switch`. Double-clicking a commit goes to it with `git reset --keep`, `git reset --soft` if the dialog was asked to keep the changes, or `git switch --detach` (decision 37).
+- Double-clicking a branch's badge in history or its row in the refs card checks that branch out with `git switch`. Double-clicking a commit goes to it with `git reset --keep`, `git reset --soft` if the dialog was asked to keep the changes, or `git switch --detach` (decision 37).
 - The title row fetches, pulls, pushes and starts new branches (decisions 19, 20 and 45). When uncommitted changes are in the way of a pull or a reset, Roga sets them aside and puts them back afterward (decision 59).
 - The panels for uncommitted changes stage and unstage files and hunks, commit and amend (decision 30), and discard files and hunks, with Undo (decision 39).
 - Right-clicking a commit reverts it, either committing the revert or leaving its changes staged (decision 44), and right-clicking a branch or its commit deletes the branch (decision 38).
 - Right-clicking a commit or a branch also checks it out, resets to it, merges it, rebases onto it, fast-forwards to it, cherry-picks it, and starts a branch, a worktree or a tag there (decision 65).
 - Right-clicking a branch chooses which remote it pushes to and pulls from, when there's more than one (decision 66).
-- The refs panel adds a remote, with its own push URL if it needs one, and removes one (decision 67).
+- The refs card adds a remote, with its own push URL if it needs one, and removes one (decision 67).
 - The sidebar makes new worktrees, repairs a worktree whose folder moved, and deletes linked worktrees.
 
 Roga also follows the agents working in each worktree. Settings installs hooks for Claude Code and Codex, and Roga reads OpenCode's sessions from its server (decision 164). The sidebar then marks the worktrees where an agent is working, waiting or finished, with a line saying what it's doing (decisions 41, 46 and 47). Any of them can write the commit message (decision 41), and so can an agent added as a command (decision 89).
@@ -109,4 +109,4 @@ These each need their own decision before they're scheduled:
 - a view of the work agents are doing, with what's waiting for review, based on the agents' hooks (decision 16)
 - a second kind of replay that shows the repository's files and the people changing them, the way Gource does, played by the same player as the replay in decision 62
 
-Submodules have their decision ([decision 75](docs/decisions/0075-list-submodules-in-the-refs-panel-and-go-into-one-in-the-window.md)), and the first two of its three steps are built: a change to a submodule reads as what it is in the commit and diff panels, and the refs panel lists the worktree's submodules, each with where its checkout stands. The third isn't scheduled, which is going into one in the window.
+Submodules have their decision ([decision 75](docs/decisions/0075-list-submodules-in-the-refs-panel-and-go-into-one-in-the-window.md)), and the first two of its three steps are built: a change to a submodule reads as what it is in the commit and diff panels, and the refs card lists the worktree's submodules, each with where its checkout stands. The third isn't scheduled, which is going into one in the window.

@@ -6,12 +6,12 @@ import TestSupport
 import Testing
 @testable import RogaUI
 
-/// The refs panel's section for a worktree's submodules, and what the panels
+/// The refs card's section for a worktree's submodules, and what the panels
 /// show of one that's selected there, against real git (decision 75).
 /// `SubmoduleRepository` says what each test starts with: the fifth of the
 /// submodule's commits recorded and checked out.
 extension SubmodulePanelTests {
-    /// Reads the section as the refs panel does while it's showing: for the
+    /// Reads the section as the refs card does while it's showing: for the
     /// latest look at the worktree.
     func showSection(_ work: Worktree) async {
         work.model.refs.readSubmodules(asOf: work.model.worktreeLooks)
@@ -59,10 +59,10 @@ extension SubmodulePanelTests {
         #expect(try submodule(behind: 3).subtitle == "52e8a1b0 · 3 behind what's recorded")
         #expect(try submodule(ahead: 2).subtitle == "52e8a1b0 · 2 new commits")
         #expect(try submodule(ahead: 1).subtitle == "52e8a1b0 · 1 new commit")
-        #expect(try submodule(files: 2).subtitle == "52e8a1b0 · 2 uncommitted files")
-        #expect(try submodule(files: 1).subtitle == "52e8a1b0 · 1 uncommitted file")
+        #expect(try submodule(files: 2).subtitle == "52e8a1b0 · 2 changed files")
+        #expect(try submodule(files: 1).subtitle == "52e8a1b0 · 1 changed file")
         #expect(try submodule(ahead: 2, behind: 3).subtitle == "52e8a1b0 · 2 new, 3 behind what's recorded")
-        #expect(try submodule(ahead: 2, files: 1).subtitle == "52e8a1b0 · 2 new commits, 1 uncommitted file")
+        #expect(try submodule(ahead: 2, files: 1).subtitle == "52e8a1b0 · 2 new commits, 1 changed file")
         #expect(try submodule(checkedOut: nil).subtitle == "not checked out")
 
         var missing = try submodule()
@@ -85,7 +85,7 @@ extension SubmodulePanelTests {
 
     @Test func theSectionIsntThereUntilTheresASubmodule() {
         let section = RefsModel.Section.submodules
-        #expect(section.title == "Submodules")
+        #expect(section.title(isJJ: false) == "Submodules")
         #expect(RefsModel.Section.allCases.last == .submodules)
         #expect(!section.isShown(count: 0, isFiltering: false))
         #expect(section.isShown(count: 1, isFiltering: false))
@@ -135,7 +135,7 @@ extension SubmodulePanelTests {
         let work = try await worktree(world)
         let listed = try await openSection(work)
 
-        #expect(listed.subtitle == "\(short(world.commits[4])) · 2 uncommitted files")
+        #expect(listed.subtitle == "\(short(world.commits[4])) · 2 changed files")
         #expect(listed.counts == (ahead: 0, behind: 0, files: 2))
     }
 
@@ -168,7 +168,7 @@ extension SubmodulePanelTests {
         #expect(work.model.refs.shownSubmodules.map(\.path) == [path])
         work.model.refs.filter = "lexer"
         #expect(work.model.refs.shownSubmodules.isEmpty)
-        work.model.refs.closeFilter()
+        work.model.refs.closeCard()
         #expect(work.model.refs.shownSubmodules.map(\.path) == [path])
     }
 
@@ -299,7 +299,7 @@ extension SubmodulePanelTests {
         #expect(shown.submoduleStaging == .takesCommitsAway)
 
         // Update is the header's button, and the panels follow what it did
-        // without the refs panel having to be there.
+        // without the refs card having to be there.
         work.model.updateSubmodule(shown)
         #expect(work.model.branch.action == .updatingSubmodule)
         await settledWithSection(work)
@@ -377,7 +377,7 @@ extension SubmodulePanelTests {
         #expect(work.model.selectedCommit.submodule?.subtitle == "\(short(world.commits[4])) · as recorded")
 
         // Something outside Roga moves the checkout, and the next look at the
-        // worktree finds it, whether or not the refs panel is showing.
+        // worktree finds it, whether or not the refs card is showing.
         try await world.checkOut(1)
         work.model.refsChanged()
         await settledWithSection(work)

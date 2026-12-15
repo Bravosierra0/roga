@@ -3,7 +3,7 @@ import MenuUI
 import SwiftUI
 
 /// Shows a popover at the place a menu opened from, such as a row in history or
-/// in the refs panel, rather than under the view it's attached to (decision 83).
+/// in the refs card, rather than under the view it's attached to (decision 83).
 /// SwiftUI's own popover can only hang from the view it's on, and a row in
 /// history is an AppKit table's row.
 ///

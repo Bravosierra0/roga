@@ -11,11 +11,11 @@ import Foundation
 /// agent's own default, which the pickers call Default, while an absent one
 /// means Roga's recommendation.
 enum AgentPreferences {
-    /// Whether Roga uses agents at all: Generate, Resolve and Fix, the marks
+    /// Whether Roga uses agents at all: Describe, Resolve and Fix, the marks
     /// in the sidebar, and looking for agents. A Bool, on unless someone
     /// turned it off (decision 89).
     static let usesAgentsKey = "useAgents"
-    /// The agent Generate, Resolve and Fix run, as `AgentID.stored`. While
+    /// The agent Describe, Resolve and Fix run, as `AgentID.stored`. While
     /// it's absent, or names an agent Roga can't run, they run the first
     /// agent Roga can.
     ///
@@ -26,7 +26,7 @@ enum AgentPreferences {
     /// The agents someone added as commands, as JSON. Like the default agent,
     /// only `AgentProvider` writes them, and it reads them only as it starts.
     static let customAgentsKey = "customAgents"
-    /// Whether Generate sends the repository's recent subjects, so that the
+    /// Whether Describe sends the repository's recent subjects, so that the
     /// message matches its style. A Bool, on unless someone turned it off.
     static let matchesStyleKey = "generateMatchesStyle"
     /// The instructions for the message's style. While it's absent, they're
@@ -43,7 +43,7 @@ enum AgentPreferences {
     /// The program someone chose for an agent, as a path. While it's absent,
     /// Roga finds the agent itself.
     static func programKey(_ kind: AgentKind) -> String { "agent.\(kind.rawValue).program" }
-    /// The model Generate asks for. An empty string is the agent's own
+    /// The model Describe asks for. An empty string is the agent's own
     /// default, and an absent one is `AgentKind.recommendedModel`.
     static func modelKey(_ kind: AgentKind) -> String { "agent.\(kind.rawValue).model" }
     /// How hard the model thinks. An empty string is the agent's own default,
@@ -59,12 +59,12 @@ enum AgentPreferences {
         defaults.object(forKey: usesAgentsKey) as? Bool ?? true
     }
 
-    /// Whether Generate sends recent subjects.
+    /// Whether Describe sends recent subjects.
     static func matchesStyle(in defaults: UserDefaults = .standard) -> Bool {
         defaults.object(forKey: matchesStyleKey) as? Bool ?? true
     }
 
-    /// The instructions Generate sends.
+    /// The instructions Describe sends.
     static func instructions(in defaults: UserDefaults = .standard) -> String {
         defaults.string(forKey: instructionsKey) ?? CommitMessagePrompt.defaultStyle
     }
@@ -94,15 +94,15 @@ enum AgentPreferences {
     /// Each agent's switch for whether Roga ran it, which Use agents
     /// replaced.
     static func legacyEnabledKey(_ kind: AgentKind) -> String { "agent.\(kind.rawValue).enabled" }
-    /// The agent Generate ran, which the default agent replaced.
+    /// The agent Describe ran, which the default agent replaced.
     static let legacyGenerateAgentKey = "generateAgent"
     /// Whether the sidebar showed agents' marks, which Use agents covers now.
     static let legacyShowsMarksKey = "agentsShowInSidebar"
-    /// Arguments someone added after Roga's own, and how long Generate waited,
+    /// Arguments someone added after Roga's own, and how long Describe waited,
     /// which Settings no longer offers.
     static func legacyExtraArgumentsKey(_ kind: AgentKind) -> String { "agent.\(kind.rawValue).extraArguments" }
     static func legacyTimeLimitKey(_ kind: AgentKind) -> String { "agent.\(kind.rawValue).timeLimit" }
-    /// Whether the commit box showed the Generate button, which follows Use
+    /// Whether the commit box showed the Describe button, which follows Use
     /// agents now (decision 110).
     static let legacyShowsGenerateButtonKey = "generateShowsButton"
 
@@ -111,11 +111,11 @@ enum AgentPreferences {
     static let legacyKinds: [AgentKind] = [.claude, .codex]
 
     /// Turns what Settings kept before decision 89 into Use agents and the
-    /// default agent, and removes it, with the Generate button's switch that
+    /// default agent, and removes it, with the Describe button's switch that
     /// decision 110 took out. It changes nothing once it's gone, so it's safe
     /// to call at each launch.
     ///
-    /// Both agents switched off means agents are off. Generate's agent stays
+    /// Both agents switched off means agents are off. Describe's agent stays
     /// the default while it was switched on, and with only one switched on,
     /// that one is. What's already stored the new way wins.
     static func migrate(_ defaults: UserDefaults = .standard) {
@@ -216,7 +216,7 @@ struct CustomAgent: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// An agent as a run of Generate, Resolve or Fix names it: which one, so that
+/// An agent as a run of Describe, Resolve or Fix names it: which one, so that
 /// Try Again runs the same one, and what it's called.
 struct NamedAgent: Hashable, Sendable {
     var id: AgentID

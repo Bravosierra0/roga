@@ -7,8 +7,8 @@ import SwiftUI
 
 /// Settings › Agents (decision 89): Use agents, which turns everything about
 /// agents on or off, and while it's on, the agents Roga found and the ones
-/// someone added as commands, the default agent that Generate, Resolve and
-/// Fix run, how Generate writes a commit message (decision 110), Status,
+/// someone added as commands, the default agent that Describe, Resolve and
+/// Fix run, how Describe writes a commit message (decision 110), Status,
 /// the hooks through which Claude Code and Codex tell Roga what they're
 /// doing, for the sidebar's marks.
 struct AgentsPage: View {

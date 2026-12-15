@@ -98,9 +98,39 @@ final class CommitCellView: NSView {
             if content != oldValue {
                 needsDisplay = true
                 updateToolTips()
+                placeLabel()
             }
         }
     }
+
+    /// What the row shows after its subject in place of its body, for a
+    /// worktree's row that says what an agent does (decision 181).
+    var label: NSView? {
+        didSet {
+            // The label may be in another row's cell by now, the one this cell
+            // has as well as the one it had.
+            guard label !== oldValue || (label != nil && label?.superview !== self) else { return }
+            if let oldValue, oldValue !== label, oldValue.superview === self { oldValue.removeFromSuperview() }
+            if let label {
+                label.autoresizingMask = []
+                addSubview(label)
+            }
+            placeLabel()
+            needsDisplay = true
+        }
+    }
+
+    private func placeLabel() {
+        // A reloaded list gives a label to one cell while the cell it was in
+        // still has it, until that one gets its own row's.
+        guard let label, label.superview === self, let content else { return }
+        let layout = CommitRowLayout(content: content, size: bounds.size)
+        let x = min(layout.subjectX + Self.subjectWidth(of: content) + CommitRowLayout.bodyGap, layout.subjectMaxX)
+        label.frame = NSRect(x: x, y: 0, width: max(0, layout.subjectMaxX - x), height: bounds.height)
+    }
+
+    /// Shows the worktrees that have no row, or folds them up, for VoiceOver.
+    var toggleFold: () -> Void = {}
 
     /// The index of the badge the pointer is over, which has a border.
     var hoveredBadge: Int? {
@@ -123,6 +153,7 @@ final class CommitCellView: NSView {
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         updateToolTips()
+        placeLabel()
     }
 
     /// Where the badges with tooltips are, then the signed commit's shield.
@@ -139,7 +170,9 @@ final class CommitCellView: NSView {
     private func updateToolTips() {
         var frames: [NSRect] = []
         signedMarkFrame = nil
-        if let content, !content.badges.isEmpty || content.isSigned {
+        if content?.help != nil {
+            frames = [bounds]
+        } else if let content, !content.badges.isEmpty || content.isSigned {
             let layout = CommitRowLayout(content: content, size: bounds.size)
             signedMarkFrame = layout.signedMark
             frames = layout.badges + [layout.signedMark].compactMap { $0 }
@@ -192,7 +225,7 @@ final class CommitCellView: NSView {
         if let lanes = content.lanes {
             LaneRenderer.draw(
                 lanes, at: CommitRowLayout.graphX, height: bounds.height,
-                isHollow: content.isWorkingTree, isCurrent: content.isCurrent,
+                dot: content.dot, isCurrent: content.isCurrent,
                 ringColor: GitColors.remote(content.currentSlot).mark, isFaded: content.isFaded,
                 isImmutable: content.isImmutable, conflict: content.conflict
             )
@@ -229,15 +262,50 @@ final class CommitCellView: NSView {
         for (index, frame) in layout.badges.enumerated() {
             drawBadge(content.badges[index], in: frame, isHovered: index == hoveredBadge)
         }
-        if let subject = content.subject, layout.subjectMaxX > layout.subjectX {
+        if let fold = content.fold {
+            drawFold(fold, title: content.subject ?? "", layout: layout)
+        } else if let subject = content.subject, layout.subjectMaxX > layout.subjectX {
             let style = Self.subjectStyle(of: content)
             if let conflict = content.conflict {
                 drawConflicted(subject, mark: conflict, body: content.body, style: style, layout: layout)
             } else {
                 draw(subject, at: layout.subjectX, width: layout.subjectMaxX - layout.subjectX, style: style)
-                if let body = content.body, !body.isEmpty { drawBody(body, after: subject, in: style, layout: layout) }
+                if label == nil, let body = content.body, !body.isEmpty {
+                    drawBody(body, from: layout.subjectX + Self.subjectWidth(of: content) + CommitRowLayout.bodyGap, maxX: layout.subjectMaxX)
+                }
             }
         }
+    }
+
+    /// The words of the row that shows the rest of the worktrees, after a
+    /// chevron that says which way they go (decision 176).
+    private func drawFold(_ fold: CommitRowContent.Fold, title: String, layout: CommitRowLayout) {
+        var x = layout.subjectX
+        if let chevron = Self.chevron(fold) {
+            draw(chevron, at: x, in: NSRect(x: x, y: 0, width: chevron.size.width, height: bounds.height))
+            x += chevron.size.width + 5
+        }
+        guard x < layout.subjectMaxX else { return }
+        draw(title, at: x, width: layout.subjectMaxX - x, style: Style.uncommittedSubject)
+    }
+
+    private struct ChevronKey: Hashable {
+        var fold: CommitRowContent.Fold
+        var isDark: Bool
+        var theme: ColorTheme
+    }
+
+    private static var chevrons: [ChevronKey: NSImage] = [:]
+
+    private static func chevron(_ fold: CommitRowContent.Fold) -> NSImage? {
+        let isDark = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let key = ChevronKey(fold: fold, isDark: isDark, theme: ColorTheme.current)
+        if let chevron = chevrons[key] { return chevron }
+        let configuration = NSImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [.secondaryLabelColor]))
+        let chevron = (fold == .folded ? Icon.chevronDown : .chevronUp).nsImage?.withSymbolConfiguration(configuration)
+        chevrons[key] = chevron
+        return chevron
     }
 
     /// How a row's subject is drawn.
@@ -246,6 +314,11 @@ final class CommitCellView: NSView {
             : content.isWorkingTree || content.isUndescribed ? Style.uncommittedSubject
             : content.isCurrent ? Style.currentSubject
             : Style.subject
+    }
+
+    /// How much room a row's whole subject takes.
+    private static func subjectWidth(of content: CommitRowContent) -> CGFloat {
+        content.subject.map { CommitRowLayout.width(of: $0, in: subjectStyle(of: content)) } ?? 0
     }
 
     /// What follows a conflicted jj change's subject when where its conflict
@@ -354,13 +427,6 @@ final class CommitCellView: NSView {
         string.draw(with: textFrame(at: x, width: width, style: Style.shortID), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 
-    /// Draws the body in whatever room the subject leaves, if that's enough to
-    /// be worth reading.
-    private func drawBody(_ body: String, after subject: String, in subjectStyle: Style, layout: CommitRowLayout) {
-        let subjectWidth = ceil((subject as NSString).size(withAttributes: subjectStyle.attributes).width)
-        drawBody(body, from: layout.subjectX + subjectWidth + CommitRowLayout.bodyGap, maxX: layout.subjectMaxX)
-    }
-
     /// Draws the body from `x`, if there's enough room before `maxX` to be worth
     /// reading.
     private func drawBody(_ body: String, from x: CGFloat, maxX: CGFloat) {
@@ -455,7 +521,7 @@ final class CommitCellView: NSView {
     fileprivate static func icon(for kind: CommitRowContent.Badge.Kind) -> NSImage? {
         switch kind {
         case .tag: symbol(.tag, size: 8.5, weight: .regular, for: kind)
-        case .currentBranch, .detachedHead, .branch, .remoteBranch, .mark, .currentWorkspace, .workspace: nil
+        case .currentBranch, .detachedHead, .otherDetachedHead, .branch, .remoteBranch, .mark, .currentWorkspace, .workspace: nil
         }
     }
 
@@ -499,8 +565,17 @@ final class CommitCellView: NSView {
     // Each row reads as one piece of text to VoiceOver, since its text is
     // drawn rather than held in text fields.
     override func isAccessibilityElement() -> Bool { true }
-    override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
+    override func accessibilityRole() -> NSAccessibility.Role? { content?.fold == nil ? .staticText : .button }
     override func accessibilityValue() -> Any? { content?.spokenText }
+    override func accessibilityLabel() -> String? { content?.fold == nil ? nil : content?.subject }
+    /// The label says nothing of its own, since the row reads its words.
+    override func accessibilityChildren() -> [Any]? { [] }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard content?.fold != nil else { return false }
+        toggleFold()
+        return true
+    }
 
     /// The font and color for each kind of text.
     struct Style {
@@ -579,10 +654,11 @@ final class CommitCellView: NSView {
         private static let plainEdge = GitColors.color(light: 0xBDBDB8, dark: 0x62625C)
 
         /// The branch checked out here, or a detached `HEAD`, filled in its
-        /// remote's color.
+        /// remote's color. Its name has the other badges' weight, since the
+        /// fill sets it apart (decision 182).
         private static func here(_ slot: Int?) -> BadgeLook {
             let remote = GitColors.remote(slot)
-            return BadgeLook(fill: remote.fill, edge: remote.fill, text: GitColors.onCurrent, weight: .bold, cloudsTakeText: true)
+            return BadgeLook(fill: remote.fill, edge: remote.fill, text: GitColors.onCurrent, cloudsTakeText: true)
         }
 
         /// Another local branch, outlined in its remote's color, or ink on gray
@@ -625,6 +701,7 @@ final class CommitCellView: NSView {
             switch badge.kind {
             case .currentBranch, .detachedHead: return look(.here(slot))
             case .branch: return look(.yours(slot))
+            case .otherDetachedHead: return look(.yours(nil))
             // A workspace has no remote, so it's gray: filled for this one,
             // outlined for the others.
             case .currentWorkspace: return look(.here(nil))
@@ -639,6 +716,7 @@ final class CommitCellView: NSView {
 extension CommitCellView: NSViewToolTipOwner {
     func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
         guard let content else { return "" }
+        if let help = content.help { return help }
         if signedMarkFrame?.contains(point) == true { return Self.signedMarkToolTip }
         guard let index = toolTipFrames.firstIndex(where: { $0.contains(point) }), index < content.badges.count else { return "" }
         return content.badges[index].spokenTitle
@@ -680,8 +758,11 @@ struct CommitRowLayout {
     private static let gap: CGFloat = 10
     /// The space between a row's graph and its text.
     private static let graphGap: CGFloat = 6
-    /// The room a row's subject keeps before the columns on the right give way.
-    private static let minimumSubjectWidth: CGFloat = 120
+    /// The room a row's badges and subject keep before the columns on the right
+    /// give way: a branch's name and about four words. Beside the review, where
+    /// history is at most 500 points wide until someone drags it wider, that
+    /// leaves only the short ID (decision 176).
+    private static let minimumSubjectWidth: CGFloat = 200
 
     /// The columns on the right that fit.
     private(set) var columns: [Column] = []

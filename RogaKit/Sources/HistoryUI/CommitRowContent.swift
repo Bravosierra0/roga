@@ -11,6 +11,9 @@ public struct CommitRowContent: Hashable {
             case currentBranch
             /// `HEAD`, when it isn't on a branch.
             case detachedHead
+            /// Another worktree's `HEAD`, when it isn't on a branch, on that
+            /// worktree's own row (decision 176).
+            case otherDetachedHead
             case branch
             case remoteBranch
             case tag
@@ -143,7 +146,7 @@ public struct CommitRowContent: Hashable {
             let slot: Int? = switch kind {
             case .currentBranch, .branch: tracks.flatMap(order.slot(ofRemoteBranch:))
             case .remoteBranch: badge.refName.flatMap(order.slot(ofRemoteBranch:))
-            case .detachedHead, .tag, .mark, .currentWorkspace, .workspace: nil
+            case .detachedHead, .otherDetachedHead, .tag, .mark, .currentWorkspace, .workspace: nil
             }
             // With more than one cloud, the badge says what its clouds do, as
             // a branch's does.
@@ -193,7 +196,7 @@ public struct CommitRowContent: Hashable {
             guard jjBookmark != .conflicted else { return false }
             return switch kind {
             case .branch, .remoteBranch: true
-            case .currentBranch, .detachedHead, .tag, .mark, .currentWorkspace, .workspace: false
+            case .currentBranch, .detachedHead, .otherDetachedHead, .tag, .mark, .currentWorkspace, .workspace: false
             }
         }
 
@@ -201,7 +204,7 @@ public struct CommitRowContent: Hashable {
         var isBranch: Bool {
             switch kind {
             case .currentBranch, .branch, .remoteBranch: true
-            case .detachedHead, .tag, .mark, .currentWorkspace, .workspace: false
+            case .detachedHead, .otherDetachedHead, .tag, .mark, .currentWorkspace, .workspace: false
             }
         }
 
@@ -250,7 +253,7 @@ public struct CommitRowContent: Hashable {
             case .remoteBranch: parts.append("not tracked here")
             case .currentWorkspace: parts.append("this jj workspace")
             case .workspace: parts.append("jj workspace")
-            case .branch, .tag, .mark: break
+            case .branch, .otherDetachedHead, .tag, .mark: break
             }
             if !cloudRefs.isEmpty {
                 parts.append("in sync with " + Self.listed(cloudRefs.map(name)))
@@ -284,6 +287,20 @@ public struct CommitRowContent: Hashable {
     /// Whether the row stands for a worktree's uncommitted changes rather than
     /// a commit, which its hollow dot shows.
     public var isWorkingTree: Bool
+    /// Whose row it is, which VoiceOver says first. A worktree's row doesn't
+    /// show it, since its line runs to the commit with the branch's badge
+    /// (decision 181).
+    public var spokenName: String?
+    /// What the whole row says under the pointer, for a worktree's row. Nil for
+    /// a commit's, where each badge has its own tooltip.
+    public var help: String?
+    /// Whether the worktree has no uncommitted changes, and has its row for
+    /// what an agent there says, which a small filled dot shows (decision
+    /// 176).
+    public var hasNoChanges = false
+    /// What the row does instead of standing for anything, when there are too
+    /// many worktrees for a row each (decision 176).
+    public var fold: Fold?
     /// Whether the subject says something's wrong, as it does for a worktree
     /// that has conflicts.
     public var isWarning: Bool
@@ -296,7 +313,7 @@ public struct CommitRowContent: Hashable {
     public var isFaded: Bool
     /// Whether the row is lit in its lane's color, because the pointer is over
     /// something of the commit's elsewhere, such as a block of its lines in a
-    /// blame, as pointing at a branch lights its tab (decision 119).
+    /// blame.
     public var isLit: Bool
     /// Whether the row is a jj change jj won't rewrite, which a diamond in
     /// place of its dot says, as `jj log` draws ◆ (decision 159).
@@ -311,6 +328,13 @@ public struct CommitRowContent: Hashable {
     /// description, as `jj log` says (no description set), drawn in gray
     /// since they aren't the change's own (decision 142).
     public var isUndescribed: Bool
+
+    /// The row that shows the worktrees that have none of their own, or folds
+    /// them up again.
+    public enum Fold: Hashable {
+        case folded
+        case open
+    }
 
     public init(
         shortID: String,
@@ -356,9 +380,17 @@ public struct CommitRowContent: Hashable {
     public var isConflicted: Bool { conflict != nil }
 
     /// Whether the worktree's `HEAD` is on this commit, which a ring around the
-    /// dot and bold text show.
+    /// dot and bold text show. A git worktree's own row has its branch's badge
+    /// too, but no ring, since `HEAD` is on the commit its line runs down to.
     var isCurrent: Bool {
-        badges.contains { $0.kind.isCurrent }
+        badges.contains { isWorkingTree ? $0.kind == .currentWorkspace : $0.kind.isCurrent }
+    }
+
+    /// How the row's dot is drawn.
+    var dot: LaneRenderer.Dot {
+        if fold != nil { return .none }
+        guard isWorkingTree else { return .filled }
+        return hasNoChanges ? .small : .hollow
     }
 
     /// The slot of the remote whose color the ring around the dot takes, which
@@ -390,8 +422,7 @@ public struct CommitRowContent: Hashable {
     /// What VoiceOver reads for the row. The body comes last, so that it's easy
     /// to move on from.
     var spokenText: String {
-        var parts: [String] = []
-        if let subject { parts.append(subject) }
+        var parts = [spokenName, subject].compactMap(\.self)
         switch conflict {
         case .conflicted: parts.append("conflict")
         case .start: parts.append("conflict starts here")

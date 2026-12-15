@@ -2,7 +2,7 @@ import AgentEngine
 import Foundation
 import SwiftUI
 
-/// Settings › Agents › Commit messages: how Generate writes a commit message
+/// Settings › Agents › Commit messages: how Describe writes a commit message
 /// (decision 41). It used to be a page of its own, folded into Git once the
 /// agent and its model moved to the Agents page (decision 89), and moved to
 /// Agents with the rest of what Use agents turns on (decision 110). It shows
@@ -74,7 +74,7 @@ struct CommitSection: View {
 }
 
 /// The model Claude Code, Codex or OpenCode runs with, on its own page, which
-/// the Generate popover changes too: a popup of the models Claude Code knows,
+/// the Describe popover changes too: a popup of the models Claude Code knows,
 /// or a field to type one for Codex and OpenCode, since their models depend
 /// on the account and the providers connected.
 struct AgentModelControl: View {
@@ -118,7 +118,7 @@ struct AgentEffortControl: View {
     }
 }
 
-/// What the agents' pages and the Generate popover offer for a model and an
+/// What the agents' pages and the Describe popover offer for a model and an
 /// effort, kept apart from the views so that tests can check it.
 enum GenerateChoices {
     /// The models a picker offers, with the stored one added when it's

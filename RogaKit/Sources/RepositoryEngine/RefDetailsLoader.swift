@@ -2,7 +2,7 @@ import Foundation
 import GitCore
 import GitRunner
 
-/// Loads what the refs panel lists: every branch, remote, tag and stash.
+/// Loads what the refs card lists: every branch, remote, tag and stash.
 ///
 /// The panel loads this without anyone asking for a download, so none of these
 /// commands may start one, as `ChangesLoader.status` explains. They only read

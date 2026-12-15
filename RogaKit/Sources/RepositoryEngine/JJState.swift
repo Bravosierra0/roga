@@ -83,23 +83,28 @@ public struct JJState: Sendable, Hashable {
         return workspaces.first { $0.root == folder || ExecutableSearch.realPath($0.root) == real }
     }
 
-    /// The commits history starts from besides git's refs and `HEAD`: every
-    /// visible head, but not the working copy of the workspace at `folder`.
-    /// That one's files are on disk, so the uncommitted row stands for it, and
-    /// jj's copy of it is only as new as jj's last snapshot. Another workspace's
-    /// working copy that folds into its parent's row is left out too, and its
-    /// parents start history in its place.
-    public func extraTips(besidesWorkspaceAt folder: String) -> [ObjectID] {
-        let own = workspace(at: folder)?.workingCopy
+    /// The commits history starts from besides git's refs and the worktrees'
+    /// `HEAD`s: every visible head, but not the working copies of the
+    /// workspaces at `folders`. Each of those has a row of its own before the
+    /// first commit, since its files are on disk and jj's copy of them is only
+    /// as new as jj's last snapshot (decision 176), so its parents start
+    /// history in its place. So do the parents of a working copy that folds
+    /// into its parent's row, in a workspace git knows nothing about.
+    public func extraTips(besidesWorkspacesAt folders: some Sequence<String>) -> [ObjectID] {
+        let rows = workspaces(at: folders)
         var tips: [ObjectID] = []
-        for head in visibleHeads where head != own {
-            if let folded = workspaces.first(where: { $0.workingCopy == head && $0.foldsIntoParent }) {
-                tips += folded.parents.filter { !tips.contains($0) }
-            } else if !tips.contains(head) {
-                tips.append(head)
-            }
+        for head in visibleHeads {
+            let workspace = workspaces.first { $0.workingCopy == head && (rows.contains($0.name) || $0.foldsIntoParent) }
+            for tip in workspace?.parents ?? [head] where !tips.contains(tip) { tips.append(tip) }
         }
         return tips
+    }
+
+    /// The names of the workspaces whose folder is one of `folders`.
+    public func workspaces(at folders: some Sequence<String>) -> Set<String> {
+        let folders = Set(folders)
+        let real = Set(folders.map(ExecutableSearch.realPath))
+        return Set(workspaces.lazy.filter { folders.contains($0.root) || real.contains(ExecutableSearch.realPath($0.root)) }.map(\.name))
     }
 
     /// The commit whose row in history has `workspace`'s badge: its working

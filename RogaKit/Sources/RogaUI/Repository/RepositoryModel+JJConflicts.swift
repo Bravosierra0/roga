@@ -103,6 +103,15 @@ extension RepositoryModel {
         return conflictMark(for: own.workingCopy, isConflicted: false)
     }
 
+    /// The mark of another workspace's working copy, which is resolved from
+    /// there.
+    func otherWorkingCopyConflict(_ workspace: JJWorkspace) -> ConflictMark? {
+        switch conflictMark(for: workspace.workingCopy, isConflicted: false) {
+        case .start: .start(canResolve: false)
+        case let mark: mark
+        }
+    }
+
     /// The change of a commit jj recorded with a conflict, as history shows it.
     func conflictedChange(_ commit: ObjectID) -> ShownChangeID? {
         guard let jj = history?.jj, let change = jj.conflicts.changes[commit]?.change else { return nil }
@@ -114,8 +123,11 @@ extension RepositoryModel {
     /// down to where it starts (decision 145).
     func stackLine(atRow row: Int) -> StackLine? {
         guard fileScope == nil else { return nil }
-        for rows in conflictStackRows where rows.contains(row) {
-            return StackLine(joinsAbove: row > rows.lowerBound, joinsBelow: row < rows.upperBound)
+        for stack in conflictStackRows {
+            let first = stack.lowerBound < 0 ? workingTreeRow ?? rowOffset : stack.lowerBound + rowOffset
+            let last = stack.upperBound + rowOffset
+            guard first <= row, row <= last else { continue }
+            return StackLine(joinsAbove: row > first, joinsBelow: row < last)
         }
         return nil
     }
@@ -129,10 +141,10 @@ extension RepositoryModel {
         func add(_ row: Int, to start: ObjectID) {
             bounds[start] = bounds[start].map { min($0.lowerBound, row)...max($0.upperBound, row) } ?? row...row
         }
-        // The working copy is the first row, unless it's a fix, which isn't
-        // on the stack it fixes.
+        // The working copy comes before every commit, unless it's a fix, which
+        // isn't on the stack it fixes.
         if resolving == nil, let own = jj.workspace(at: worktree), let start = jj.conflicts.start(of: own.workingCopy) {
-            add(0, to: start)
+            add(-1, to: start)
         }
         var starts: [CommitGraph.Position: ObjectID] = [:]
         for commit in jj.conflicts.changes.keys {
@@ -143,7 +155,7 @@ extension RepositoryModel {
         var left = starts.count
         for (index, position) in history.rows.enumerated() where left > 0 {
             guard let start = starts[position] else { continue }
-            add(index + 1, to: start)
+            add(index, to: start)
             left -= 1
         }
         conflictStackRows = bounds.values.filter { $0.count > 1 }.sorted { $0.lowerBound < $1.lowerBound }
@@ -185,7 +197,7 @@ extension RepositoryModel {
 
     /// Starts resolving the conflict on a row, when it starts there.
     func resolveConflict(atRow row: Int) {
-        if showsWorkingTreeRow, row == 0 {
+        if row == workingTreeRow {
             guard let own = history?.jj?.workspace(at: worktree) else { return }
             resolveConflict(startingIn: own.workingCopy)
         } else if let commit = commit(atRow: row) {

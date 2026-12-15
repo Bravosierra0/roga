@@ -17,9 +17,8 @@ enum TitleBar {
     static let sidebarButtonAfterLights: CGFloat = 84
     /// How far from the window's leading edge the traffic lights reach.
     static let trafficLightsEnd: CGFloat = 77
-    /// The room at the row's trailing end, after the button that hides the
-    /// refs panel, the same in the middle's row and in the panel's header,
-    /// so that the button doesn't move when it's clicked (decision 85).
+    /// The room at the row's trailing end, after the button that opens the refs
+    /// card.
     static let trailingInset: CGFloat = 6
 
     /// Where the sidebar's button starts: after the traffic lights, or in full

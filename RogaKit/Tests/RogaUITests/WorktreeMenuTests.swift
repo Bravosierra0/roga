@@ -31,18 +31,46 @@ struct WorktreeMenuTests {
         let entries = WorktreeMenu.entries(
             for: [WorktreeFacts(worktree: main), WorktreeFacts(worktree: fixLogin), WorktreeFacts(worktree: detached)],
             shown: fixLogin.path,
-            actions: actions()
+            show: { _ in }
         )
         #expect(choices(entries).map(\.title) == ["main", "agent/fix-login", "detached at 86b3386a"])
         #expect(choices(entries).map(\.isCurrent) == [false, true, false])
     }
 
-    /// Making, showing and opening a worktree are the sidebar's and the menu
-    /// bar's (decision 82), so the menu only switches between worktrees.
-    @Test func itHasOnlyTheWorktrees() {
-        let entries = WorktreeMenu.entries(for: [WorktreeFacts(worktree: main), WorktreeFacts(worktree: fixLogin)], shown: main.path, actions: actions())
-        #expect(entries.count == 2)
-        #expect(commands(entries).isEmpty)
+    /// After the worktrees comes what makes another, which starts from the
+    /// repository's own folder, and says so (decision 176).
+    @Test func itEndsWithANewWorktree() throws {
+        var started: [String] = []
+        let facts = [WorktreeFacts(worktree: main), WorktreeFacts(worktree: fixLogin)]
+        let entries = WorktreeMenu.entries(for: facts, shown: fixLogin.path, show: { _ in }, newWorktree: { started.append($0) })
+        #expect(entries.count == 4)
+        let last = try #require(commands(entries).first)
+        #expect(last.title == "New worktree from main…")
+        last.action()
+        #expect(started == [main.path])
+        // jj picks where a new workspace starts.
+        let jj = WorktreeMenu.entries(for: facts, shown: main.path, isJJ: true, show: { _ in }, newWorktree: { _ in })
+        #expect(commands(jj).map(\.title) == ["New workspace…"])
+    }
+
+    /// The window can't show a worktree whose folder is missing, so its row
+    /// opens what can be done about it, and the others keep their keys.
+    @Test func aWorktreeWithAMissingFolderOpensItsOwnMenu() throws {
+        var gone = fixLogin
+        gone.isPrunable = true
+        let other = Worktree(path: home + "/agents/search", branch: "refs/heads/agent/search")
+        let entries = WorktreeMenu.entries(
+            for: [main, gone, other].map { WorktreeFacts(worktree: $0) },
+            shown: main.path,
+            show: { _ in },
+            menu: { [.header(RefMenu.Title($0.path))] }
+        )
+        guard case let .submenu(title, value, isEnabled, inner) = entries[1] else {
+            Issue.record("It isn't a submenu.")
+            return
+        }
+        #expect(title.plain == "agent/fix-login" && value == "Folder missing" && isEnabled && inner.count == 1)
+        #expect(choices(entries).last?.shortcut.map { $0.modifierSymbols + $0.keySymbol } == "⌘3")
     }
 
     @Test func choosingAWorktreeShowsItAndChoosingTheCurrentOneDoesNothing() {
@@ -50,7 +78,7 @@ struct WorktreeMenuTests {
         let entries = WorktreeMenu.entries(
             for: [WorktreeFacts(worktree: main), WorktreeFacts(worktree: fixLogin)],
             shown: fixLogin.path,
-            actions: actions(shown: { shown.append($0) })
+            show: { shown.append($0) }
         )
         for choice in choices(entries) { choice.action() }
         #expect(shown == [main.path])
@@ -58,13 +86,13 @@ struct WorktreeMenuTests {
 
     @Test func aBareRepositoryHasNoRow() {
         let bare = Worktree(path: home + "/code/agents-demo.git", isMain: true, isBare: true)
-        let entries = WorktreeMenu.entries(for: [WorktreeFacts(worktree: bare), WorktreeFacts(worktree: fixLogin)], shown: fixLogin.path, actions: actions())
+        let entries = WorktreeMenu.entries(for: [WorktreeFacts(worktree: bare), WorktreeFacts(worktree: fixLogin)], shown: fixLogin.path, show: { _ in }, newWorktree: { _ in })
         #expect(choices(entries).map(\.title) == ["agent/fix-login"])
     }
 
     @Test func theFirstNineWorktreesHaveCommandOneToNine() {
         let linked = (1...10).map { WorktreeFacts(worktree: Worktree(path: home + "/agents/\($0)", branch: "refs/heads/agent/\($0)")) }
-        let entries = WorktreeMenu.entries(for: [WorktreeFacts(worktree: main)] + linked, shown: main.path, actions: actions())
+        let entries = WorktreeMenu.entries(for: [WorktreeFacts(worktree: main)] + linked, shown: main.path, show: { _ in })
         let keys = choices(entries).map { $0.shortcut.map { $0.modifierSymbols + $0.keySymbol } }
         #expect(keys == (1...9).map { "⌘\($0)" } + [nil, nil])
     }
@@ -185,7 +213,7 @@ struct WorktreeMenuTests {
         #expect(count.text.isEmpty)
         #expect(count.color == .systemOrange)
         #expect(count.icon != nil)
-        #expect(WorktreeMenu.choice(for: facts, isCurrent: false) {}.help == fixLogin.path + "\nCan't list uncommitted files: fatal: index file corrupt")
+        #expect(WorktreeMenu.choice(for: facts, isCurrent: false) {}.help == fixLogin.path + "\nCan't list changed files: fatal: index file corrupt")
     }
 
     // MARK: What's known
@@ -365,7 +393,7 @@ struct WorktreeMenuTests {
             for: [WorktreeFacts(worktree: main), WorktreeFacts(worktree: fixLogin, agent: agent(.working))],
             shown: main.path,
             now: start.addingTimeInterval(65 * 60),
-            actions: actions()
+            show: { _ in }
         )
         #expect(choices(entries).map(\.detailText) == ["~/code/agents-demo", "Claude Code working · 1 hr 5 min · ~/agents/fix-login"])
     }
@@ -394,45 +422,6 @@ struct WorktreeMenuTests {
         ])
         // Without a monitor, it says nothing about agents.
         #expect(WorktreeMenu.facts(of: repository, shown: main.path, model: nil, agents: nil, in: list).allSatisfy { $0.agent == nil })
-    }
-
-    @Test func theTabsSayWhatAgentsAreDoingOnlyWhileTheMarksShow() {
-        let (defaults, name) = AgentTestSupport.defaults()
-        defer { AgentTestSupport.remove(defaults, named: name) }
-        let repository = ListedRepository(path: main.path + "/.git", worktrees: [main, fixLogin])
-        let list = RepositoryList(listing: [repository])
-        let monitor = newMonitor()
-        monitor.receive(event("UserPromptSubmit", "a", in: fixLogin.path, at: 0))
-        func agents() -> [AgentSummary.State?] {
-            let strip = WorktreeTabStrip(
-                repository: repository,
-                shown: main.path,
-                model: nil,
-                monitor: monitor,
-                list: list,
-                actions: WorktreeTabActions(
-                    show: { _ in },
-                    openInNewWindow: { _ in },
-                    createWorktree: { _, _ in nil },
-                    locate: { _ in },
-                    delete: { _ in },
-                    unlock: { _ in },
-                    locateRepository: {},
-                    removeRepository: {}
-                ),
-                newWorktreeFrom: .constant(nil),
-                marks: AgentMarksSetting(store: defaults)
-            )
-            return strip.facts.map { $0.agent?.state }
-        }
-
-        // The tabs say what agents are doing until the person turns agents
-        // off in Settings.
-        #expect(agents() == [nil, .working])
-        defaults.set(false, forKey: AgentPreferences.usesAgentsKey)
-        #expect(agents() == [nil, nil])
-        defaults.set(true, forKey: AgentPreferences.usesAgentsKey)
-        #expect(agents() == [nil, .working])
     }
 
     @Test func onlyAgentsWorkingOrWaitingHaveMinutesToRedrawOn() {

@@ -2,12 +2,11 @@ import IconUI
 import SwiftUI
 
 /// How much of the middle of the window the panels under history take. It's one
-/// setting for each window, like whether the refs panel shows, so it stays as it
-/// is from one worktree to the next.
+/// setting for each window, so it stays as it is from one worktree to the next.
 enum LowerPanelSize: String {
     /// The height someone dragged them to, under history.
     case regular
-    /// All of the middle, over history and where the refs panel goes.
+    /// All of the middle, over history.
     case maximized
     /// Only their headers, which leaves history the rest.
     case minimized
@@ -106,9 +105,12 @@ extension PanelSplitLayout {
 /// so pressing one twice gets back to where it started.
 struct LowerPanelSizeButtons: View {
     @Binding var size: LowerPanelSize
+    @Environment(\.canMinimizePanels) private var canMinimize
 
     var body: some View {
-        button(size == .minimized ? "Restore Panels" : "Minimize Panels", icon: size == .minimized ? .unminimize : .minimize, to: size.minimizeToggled)
+        if canMinimize {
+            button(size == .minimized ? "Restore Panels" : "Minimize Panels", icon: size == .minimized ? .unminimize : .minimize, to: size.minimizeToggled)
+        }
         button(size == .maximized ? "Restore Panels" : "Maximize Panels", icon: size == .maximized ? .unmaximize : .maximize, to: size.maximizeToggled)
     }
 
@@ -124,4 +126,8 @@ extension FocusedValues {
     /// How much room the focused window gives the panels under history, for the
     /// View menu. It's nil while the window shows no history.
     @Entry var lowerPanelSize: Binding<LowerPanelSize>?
+
+    /// Whether the focused window can fold those panels down to their headers,
+    /// which it can't while it has room for them beside history.
+    @Entry var canMinimizePanels: Bool?
 }

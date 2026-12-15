@@ -204,20 +204,28 @@ struct JJParsingTests {
         #expect(identity(backend: "ssh", behavior: "drop").problem == nil)
     }
 
-    @Test func historyLeavesOutOnlyItsOwnWorkingCopy() {
+    /// Each workspace git lists as a worktree has a row of its own before the
+    /// first commit, so history starts from what its working copy is on, and
+    /// the same wherever it's read (decision 176).
+    @Test func historyStartsFromWhatTheWorkingCopiesAreOn() {
         let own = ObjectID(hex: "7c181638878243a69993ab6e2ee4aef95f386507")!
         let other = ObjectID(hex: "b260d20d130c21b41e41a1c83b0071250a88892e")!
         let side = ObjectID(hex: "40be5e3494a49d683d904043d6081524e736704a")!
+        let main = ObjectID(hex: "a36c29952cf7719cc6bfb9bf523cc7e9be62992e")!
         let state = JJState(
             workspaces: [
-                JJWorkspace(name: "default", root: "/w/repo", workingCopy: own, change: nil, parents: [], description: "on top\n", isEmpty: true),
-                JJWorkspace(name: "agent", root: "/w/agent", workingCopy: other, change: nil, parents: [], description: "", isEmpty: false),
+                JJWorkspace(name: "default", root: "/w/repo", workingCopy: own, change: nil, parents: [main], description: "on top\n", isEmpty: true),
+                JJWorkspace(name: "agent", root: "/w/agent", workingCopy: other, change: nil, parents: [side], description: "", isEmpty: false),
             ],
             visibleHeads: [own, other, side]
         )
-        #expect(state.extraTips(besidesWorkspaceAt: "/w/repo") == [other, side])
-        #expect(state.extraTips(besidesWorkspaceAt: "/w/agent") == [own, side])
-        #expect(state.extraTips(besidesWorkspaceAt: "/elsewhere") == [own, other, side])
+        #expect(state.extraTips(besidesWorkspacesAt: ["/w/repo", "/w/agent"]) == [main, side])
+        #expect(state.extraTips(besidesWorkspacesAt: ["/w/agent", "/w/repo"]) == [main, side])
+        // One git doesn't list, such as one whose folder is gone, has no row,
+        // so its working copy is a commit like any other.
+        #expect(state.extraTips(besidesWorkspacesAt: ["/w/repo"]) == [main, other, side])
+        #expect(state.extraTips(besidesWorkspacesAt: ["/elsewhere"]) == [own, other, side])
+        #expect(state.workspaces(at: ["/w/agent", "/elsewhere"]) == ["agent"])
     }
 
     @Test func anEmptyWorkingCopyFoldsIntoItsParent() {
@@ -235,12 +243,10 @@ struct JJParsingTests {
         // Something's on top of below's working copy, so it isn't a head.
         let state = JJState(workspaces: workspaces, visibleHeads: [own, fresh, described])
 
-        #expect(state.extraTips(besidesWorkspaceAt: "/w/repo") == [parent, described])
+        #expect(state.extraTips(besidesWorkspacesAt: ["/w/repo"]) == [parent, described])
         #expect(state.shownCommit(of: workspaces[1]) == parent)
         #expect(state.shownCommit(of: workspaces[2]) == described, "a description is worth a row")
         #expect(state.shownCommit(of: workspaces[3]) == underneath, "a commit on top gives it a row anyway")
-        // From fresh's own folder, its working copy is the uncommitted row.
-        #expect(state.extraTips(besidesWorkspaceAt: "/w/fresh") == [parent, described])
     }
 
     @Test func leavesOutJJsRootCommitFromParents() throws {
@@ -375,13 +381,13 @@ struct JJReadingTests {
         #expect(!state.mutable.contains(commit("base")))
     }
 
-    @Test func historyShowsWhatJJShowsButItsOwnWorkingCopy() async throws {
+    @Test func historyShowsWhatJJShowsButTheWorkingCopies() async throws {
         let repository = try await JJRepository.make()
         let session = try await openSession(repository.main)
         let history = try #require(try await loadHistory(session).last)
         let visible = try await repository.jj("log", "--ignore-working-copy", "--no-graph", "--revisions=all() ~ root()", "--template=commit_id ++ \"\\n\"")
         let expected = Set(visible.split(separator: "\n").map { ObjectID(hex: $0)! })
-            .subtracting([ObjectID(hex: repository.commits["on top"]!)!])
+            .subtracting(["on top", "agent work"].map { ObjectID(hex: repository.commits[$0]!)! })
         #expect(Set(history.ids) == expected)
         #expect(history.head.map { history.graph.id(at: $0) } == ObjectID(hex: repository.commits["above right"]!))
         #expect(history.jj?.workspaces.count == 2)
@@ -418,14 +424,16 @@ struct JJReadingTests {
         #expect(history.immutable.contains(try #require(history.graph.position(of: ObjectID(hex: repository.commits["base"]!)!))))
     }
 
-    @Test func eachWorkspaceLeavesOutItsOwnWorkingCopy() async throws {
+    /// A window goes from one workspace to another without history changing
+    /// (decision 176).
+    @Test func historyIsTheSameInEveryWorkspace() async throws {
         let repository = try await JJRepository.make()
         let session = try await openSession(repository.main)
-        var last: History?
-        for try await history in session.history(in: repository.agent, sort: .topological) { last = history }
-        let ids = Set(try #require(last).ids)
-        #expect(ids.contains(ObjectID(hex: repository.commits["on top"]!)!))
-        #expect(!ids.contains(ObjectID(hex: repository.commits["agent work"]!)!))
+        let main = try #require(try await loadHistory(session).last)
+        var agent: History?
+        for try await history in session.history(in: repository.agent, sort: .topological) { agent = history }
+        #expect(agent?.ids == main.ids)
+        #expect(agent?.ids.contains(ObjectID(hex: repository.commits["agent work"]!)!) == false)
     }
 
     @Test func commitsSayTheirChangeIDsAndConflicts() async throws {

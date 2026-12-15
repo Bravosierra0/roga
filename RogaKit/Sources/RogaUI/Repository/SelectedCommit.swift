@@ -3,7 +3,7 @@ import GitCore
 import Observation
 import RepositoryEngine
 
-/// What's selected in history or the refs panel, and what the commit panel shows
+/// What's selected in history or the refs card, and what the commit panel shows
 /// about it: one commit, several commits as one diff, a branch since it left the
 /// main branch, a stash (decision 56), or one of the worktree's submodules
 /// (decision 75). It's commits rather than rows, so that
@@ -21,7 +21,7 @@ final class SelectedCommit {
         /// so that they don't make one diff, and how many.
         case scattered(Int)
         case stash(StashDetails)
-        /// One of the worktree's submodules, as the refs panel lists it, which
+        /// One of the worktree's submodules, as the refs card lists it, which
         /// has no files of the parent's to list.
         case submodule(Submodule)
     }
@@ -274,7 +274,7 @@ final class SelectedCommit {
         }
     }
 
-    /// Shows the selected submodule as the refs panel lists it now, since what
+    /// Shows the selected submodule as the refs card lists it now, since what
     /// it records, what's checked out and how the two stand can all have
     /// changed, as after Update. One that isn't listed any more leaves the
     /// panels with nothing.

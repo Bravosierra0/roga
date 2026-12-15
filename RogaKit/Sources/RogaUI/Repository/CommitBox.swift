@@ -4,24 +4,29 @@ import GitCore
 import IconUI
 import SwiftUI
 
-/// The message of the next commit, under the worktree's files (decision 30). It's
-/// one text box, with the first line in bold, the way the commit panel will show
-/// it, and a row of buttons under the text, the way a chat box has them
-/// (decision 98): Generate at the left, and Commit at the right, whose chevron
-/// has Commit and Push and Amend. The line over it is the box's only edge, since
-/// the panel's sides and bottom already close it in. It fills the fifth of the
-/// panel it's given, and grows past that as it fills.
+/// The message of the next commit, laid out the way an agent app's prompt is
+/// (decision 180): one text box, with the first line in bold, the way the
+/// commit panel will show it, and one row under the text (`BoxRow`). The row
+/// starts with how much is uncommitted, which opens what can be done with all
+/// of it, then whether the commit is a new one or amends, then Describe and
+/// the shield for signing, and ends in Commit, whose chevron has Commit and
+/// Push. It's the card in the composer beside history (decision 175), and
+/// otherwise the foot of the panel under the files (decision 30), where the
+/// line over it is its only edge. There it fills the fifth of the panel it's
+/// given, and grows past that as it fills.
 ///
 /// Whatever's running shows where it was started, with Stop in that button's
-/// place. While an agent writes (decision 41), Generate turns into Stop and the
+/// place. While an agent writes (decision 41), Describe turns into Stop and the
 /// box waits with gray bars in place of its text, and while hooks or signing take
-/// a while, Commit turns into Stop. Whatever's worth knowing about the commit,
-/// such as an amend, a merge, a warning or a failure, shows at the top of the
-/// box with its own fix beside it, so that the row of buttons stays put. So does
-/// who the commit goes out as, always, or what would go wrong with it
-/// (decision 105).
+/// a while, Commit turns into Stop. Whatever's worth a sentence, such as a
+/// force push, a warning or a failure, shows at the top of the box with its
+/// own fix beside it, so that the row stays put.
 struct CommitBox: View {
     @Bindable var composer: CommitComposer
+    /// Whether it's the composer's card, which floats over the graph and draws
+    /// the box's edge, its background and the light around it (decision 175),
+    /// rather than the foot of the panel, under the files.
+    var isFloating = false
     /// Gives the keyboard back to the list of files.
     let leave: () -> Void
     /// The room the text needs.
@@ -46,10 +51,12 @@ struct CommitBox: View {
     /// How much room the gray bars take while an agent writes.
     private static let barsHeight = 48.0
     /// How tall the row of buttons under the text is.
-    private static let rowHeight = 38.0
+    private static let rowHeight = Double(BoxRow.height)
     /// How far the text is from the panel's sides, which lines it up with the
     /// names of the files above it.
     private static let textInset = 14.0
+    /// How far a warning's or a failure's fill is from the box's sides.
+    private static let topInset = 8.0
 
     private var generator: MessageGenerator { composer.generator }
 
@@ -81,17 +88,26 @@ struct CommitBox: View {
         }
         .background(Palette.surface)
         .overlay(alignment: .top) {
-            Rectangle()
-                .fill(Palette.separator)
-                .frame(height: 1)
+            if !isFloating {
+                Rectangle()
+                    .fill(Palette.separator)
+                    .frame(height: 1)
+            }
         }
         // The light goes along the box's edge while an agent writes in it
         // (decision 68), which is the line over it.
         .overlay {
-            if generator.isWriting {
+            if generator.isWriting, !isFloating {
                 AgentOutline(shape: .topLine, showsLine: false, isWorking: true)
             }
         }
+        .onAppear {
+            guard composer.takesFocusAsItShows else { return }
+            composer.takesFocusAsItShows = false
+            // Once its text view is in the window.
+            Task { composer.askForFocus() }
+        }
+        .onChange(of: composer.focusRequests) { composer.takesFocusAsItShows = false }
         // A popover whose button has gone, as when the menu started an agent,
         // shouldn't come back with the button.
         .onChange(of: generateButton == .hidden) { _, isHidden in
@@ -101,54 +117,40 @@ struct CommitBox: View {
 
     // MARK: The top of the box
 
-    /// What the top of the box says about who the commit goes out as, which
-    /// is always something in a repository (decision 105).
-    private var identity: CommitBoxIdentity? {
+    /// What would go wrong with a commit made now, for who it goes out as or
+    /// how it's signed (decision 103).
+    private var identityProblem: CommitIdentity.Problem? {
         // jj writes changes as its own user, which git's settings don't say.
-        guard !composer.isJJWorkspace, let repository, let list else { return nil }
-        return CommitBoxIdentity(repository.identity, defaultIdentity: list.defaultIdentity)
+        guard !composer.isJJWorkspace, list != nil else { return nil }
+        return repository?.identity?.problem
     }
 
     /// Whether anything shows above the text.
     private var hasTop: Bool {
-        if composer.chip != nil || composer.note != nil || identity != nil { return true }
+        if composer.note != nil || identityProblem != nil { return true }
         if case .failed = composer.phase { return true }
         switch generator.phase {
         case .failed: return true
-        case .written(let written): return written.stagedFilesChanged
+        case .written(let written): return written.filesChanged
         case .idle, .writing: return false
         }
     }
 
-    /// What's worth knowing about the commit, above the text: what kind of
-    /// commit it is, a sentence about it, and why a commit or an agent didn't
-    /// get through, each with its own way on.
+    /// What's worth knowing about the commit, above the text: a sentence about
+    /// it, what would go wrong, and why a commit or an agent didn't get
+    /// through, each with its own way on.
     @ViewBuilder private var top: some View {
         if hasTop {
             VStack(alignment: .leading, spacing: 6) {
-                if let chip = composer.chip {
-                    CommitBoxChip(chip: chip, isEnabled: composer.phase != .committing && !generator.isWriting) {
-                        composer.setAmending(false)
-                    }
-                }
                 if let note = composer.note {
                     Text(note)
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 3)
+                        .padding(.horizontal, Self.textInset - Self.topInset)
                 }
-                if let identity, let repository, let list {
-                    switch identity {
-                    case .unread:
-                        Color.clear
-                            .frame(height: CommitBoxIdentityLine.height)
-                            .accessibilityHidden(true)
-                    case .warning(let problem):
-                        CommitBoxIdentityWarning(problem: problem, repository: repository, list: list)
-                    case .line(let who, let isSomeoneElse):
-                        CommitBoxIdentityLine(identity: who, isSomeoneElse: isSomeoneElse, repository: repository, list: list)
-                    }
+                if let identityProblem, let repository, let list {
+                    CommitBoxIdentityWarning(problem: identityProblem, repository: repository, list: list)
                 }
                 if case .failed(let output) = composer.phase {
                     CommitFailure(output: output, canSkipHooks: composer.canSkipHooks) {
@@ -163,19 +165,19 @@ struct CommitBox: View {
                         tryAgain: { generator.generate(with: agents?.generation(with: failure.agent.id)) },
                         openSettings: { openSettings(.page(.agents)) }
                     )
-                case .written(let written) where written.stagedFilesChanged:
-                    Text("Staged changes were modified during generation.")
+                case .written(let written) where written.filesChanged:
+                    Text(MessageGenerator.filesChangedNote)
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 3)
+                        .padding(.horizontal, Self.textInset - Self.topInset)
                 default:
                     EmptyView()
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Self.rowInset)
-            .padding(.top, 8)
+            .padding(.horizontal, Self.topInset)
+            .padding(.top, 10)
         }
     }
 
@@ -227,21 +229,23 @@ struct CommitBox: View {
         // room than that (`ChangesSplit`).
         .frame(minHeight: least, idealHeight: least, maxHeight: .infinity)
         .padding(.horizontal, Self.textInset)
-        .padding(.top, hasTop ? 7 : 10)
-        .padding(.bottom, 2)
+        .padding(.top, hasTop ? 8 : 12)
+        .padding(.bottom, 4)
     }
 
     // MARK: The row of buttons
 
-    /// Generate, or what's running, at the left, and Commit at the right. Their
-    /// words get shorter, a step at a time, when the row is short of room, and
-    /// in the narrowest panels Commit goes onto a line of its own.
+    /// What the commit is made of and how at the left, and Commit at the right.
+    /// Their words get shorter, a step at a time, when the row is short of
+    /// room (`BoxRowFit`), and in the narrowest panels Commit goes onto a line
+    /// of its own.
     private var row: some View {
-        let fit = rowFit
+        let count = composer.changeCount
+        let fit = rowFit(count)
         return Group {
             if fit.isStacked {
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) { leading(fit) }
+                    HStack(spacing: BoxRow.spacing) { leading(fit, count) }
                     HStack(spacing: 0) {
                         Spacer(minLength: 0)
                         trailing(fit)
@@ -249,66 +253,86 @@ struct CommitBox: View {
                 }
                 .padding(.vertical, 6)
             } else {
-                HStack(spacing: 6) {
-                    leading(fit)
-                    Spacer(minLength: Self.rowGap)
+                HStack(spacing: BoxRow.spacing) {
+                    leading(fit, count)
+                    Spacer(minLength: 0)
                     trailing(fit)
                 }
                 .frame(height: Self.rowHeight)
             }
         }
-        .padding(.horizontal, Self.rowInset)
+        .buttonStyle(BoxToolStyle())
+        .font(.system(size: BoxRow.fontSize))
+        .padding(.leading, Self.rowLeading)
+        .padding(.trailing, Self.rowTrailing)
         // As wide as the box, whatever its buttons would like, so that the
         // width measured is the room there is, and too much never widens it.
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: Double.self) { $0.size.width } action: { rowWidth = $0 }
-        // The row centers its buttons, 6 points from its bottom, and these 2
-        // make that as far as they are from the panel's sides.
-        .padding(.bottom, 2)
     }
 
-    @ViewBuilder private func leading(_ fit: RowFit) -> some View {
-        if case .writing(let writing) = generator.phase {
-            CommitBoxStopWriting(writing: writing, stop: generator.stop)
-        } else if composer.isSlow {
+    @ViewBuilder private func leading(_ fit: BoxRowFit, _ count: ChangeCount?) -> some View {
+        if composer.isSlow {
             Text("Waiting for hooks or signing…")
-                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .padding(.leading, 4)
+                .padding(.leading, BoxRow.padding)
         } else {
-            if case .shown(let agent, let rewrites, let readiness, let describes) = generateButton, let agents {
-                GenerateButton(
-                    agent: agent,
-                    rewrites: rewrites,
-                    isCompact: fit.isGenerateCompact,
-                    describes: describes,
-                    readiness: readiness,
-                    isChoosing: $isChoosingAgent
-                ) {
-                    // A click on it while the popover is open runs what was
-                    // just picked there, and closes it.
-                    isChoosingAgent = false
-                    generator.generate(with: agents.generation())
-                } choices: {
-                    AgentPopover(
-                        agents: agents,
-                        job: describes ? .describe(hasDraft: composer.hasDescriptionDraft) : .generate(hasDraft: composer.hasMessage),
-                        worktree: composer.worktree,
-                        openAgentSettings: { id in
-                            isChoosingAgent = false
-                            openSettings(.agent(id))
-                        }
-                    )
-                }
+            if let count {
+                ChangeCountMenu(count: count, composer: composer, fit: fit)
             }
-            if case .written(let written) = generator.phase {
-                CommitBoxUndo(written: written, isIcon: fit.isUndoIcon, undo: generator.undo)
+            if let kind = composer.kind {
+                CommitKindMenu(kind: kind, composer: composer, fit: fit)
+            }
+            if case .writing(let writing) = generator.phase {
+                CommitBoxStopWriting(writing: writing, stop: generator.stop)
+            } else {
+                generate(fit)
+            }
+            if showsSigning, let repository, let list {
+                CommitSigningButton(identity: repository.identity, repository: repository, list: list)
             }
         }
     }
 
-    @ViewBuilder private func trailing(_ fit: RowFit) -> some View {
+    /// jj signs changes as its own settings say, when it writes them rather
+    /// than in a commit, so a jj workspace's box doesn't say.
+    private var showsSigning: Bool {
+        !composer.isJJWorkspace && repository != nil && list != nil
+    }
+
+    @ViewBuilder private func generate(_ fit: BoxRowFit) -> some View {
+        if case .shown(let agent, let rewrites, let readiness, let describes) = generateButton, let agents {
+            GenerateButton(
+                agent: agent,
+                rewrites: rewrites,
+                isCompact: fit.isGenerateIcon,
+                describes: describes,
+                readiness: readiness,
+                isChoosing: $isChoosingAgent
+            ) {
+                // A click on it while the popover is open runs what was
+                // just picked there, and closes it.
+                isChoosingAgent = false
+                generator.generate(with: agents.generation())
+            } choices: {
+                AgentPopover(
+                    agents: agents,
+                    job: describes ? .describe(hasDraft: composer.hasDescriptionDraft) : .generate(hasDraft: composer.hasMessage),
+                    worktree: composer.worktree,
+                    openAgentSettings: { id in
+                        isChoosingAgent = false
+                        openSettings(.agent(id))
+                    }
+                )
+            }
+        }
+        if case .written(let written) = generator.phase {
+            CommitBoxUndo(written: written, isIcon: fit.isUndoIcon, undo: generator.undo)
+        }
+    }
+
+    @ViewBuilder private func trailing(_ fit: BoxRowFit) -> some View {
         if composer.isSlow {
             CommitBoxStopCommitting(stop: composer.stop)
         } else {
@@ -316,92 +340,64 @@ struct CommitBox: View {
         }
     }
 
-    /// How far the row's buttons, and the chip over the text, are from the
-    /// panel's sides, and the buttons from its bottom.
-    private static let rowInset = 8.0
-    /// The least room between the row's two ends.
-    private static let rowGap = 6.0
+    /// How far the row's first button and its last are from the box's sides.
+    /// The first one's words, which start inside its fill, line up with the
+    /// message over them.
+    private static let rowLeading = textInset - Double(BoxRow.padding)
+    private static let rowTrailing = 7.0
 
-    /// How much the row's words say: everything, then Generate without the
-    /// agent's name, then Undo as an arrow, then Commit without its count, and
-    /// last Commit on a line of its own.
-    private struct RowFit: Equatable {
-        var isGenerateCompact = false
-        var isUndoIcon = false
-        var isCommitShort = false
-        var isStacked = false
-
-        static let widestFirst = [
-            RowFit(),
-            RowFit(isGenerateCompact: true),
-            RowFit(isGenerateCompact: true, isUndoIcon: true),
-            RowFit(isGenerateCompact: true, isUndoIcon: true, isCommitShort: true),
-            RowFit(isGenerateCompact: true, isUndoIcon: true, isStacked: true),
-            RowFit(isGenerateCompact: true, isUndoIcon: true, isCommitShort: true, isStacked: true),
-        ]
-    }
-
-    /// The widest way of saying the row that fits, or the narrowest when none
-    /// does, which then cuts the words short.
-    private var rowFit: RowFit {
-        let room = rowWidth - 2 * Self.rowInset
-        guard room > 0 else { return RowFit() }
-        return RowFit.widestFirst.first { fits($0, in: room) } ?? RowFit.widestFirst[RowFit.widestFirst.count - 1]
-    }
-
-    /// Whether the row fits in `room`, said that way: both ends side by side
-    /// with the least room between them, or each on its own line when stacked.
-    private func fits(_ fit: RowFit, in room: Double) -> Bool {
-        let action = composer.action
-        let trailing = composer.isSlow
-            ? CommitBoxStopCommitting.width
-            : CommitButton.width(title: fit.isCommitShort ? action.shortTitle : action.title, hasMenu: composer.hasMoreWaysToCommit)
-        var leading = 0.0
-        if case .writing = generator.phase {
-            leading = CommitBoxStopWriting.width
-        } else if !composer.isSlow {
-            if case .shown(let agent, let rewrites, _, let describes) = generateButton {
-                leading += GenerateButton<EmptyView>.width(agent: agent, rewrites: rewrites, isCompact: fit.isGenerateCompact, describes: describes)
+    /// The widest way of saying the row that fits.
+    private func rowFit(_ count: ChangeCount?) -> BoxRowFit {
+        BoxRowFit.widest(in: rowWidth - Self.rowLeading - Self.rowTrailing) { fit in
+            // The words about hooks are cut short rather than measured.
+            if composer.isSlow { return [] }
+            var widths: [CGFloat] = []
+            if let count { widths.append(ChangeCountMenu.width(count, fit: fit)) }
+            if let kind = composer.kind { widths.append(CommitKindMenu.width(kind, fit: fit)) }
+            if case .writing = generator.phase {
+                widths.append(CommitBoxStopWriting.width)
+            } else {
+                if case .shown(let agent, let rewrites, _, let describes) = generateButton, agents != nil {
+                    widths.append(GenerateButton<EmptyView>.width(agent: agent, rewrites: rewrites, isCompact: fit.isGenerateIcon, describes: describes))
+                }
+                if case .written = generator.phase {
+                    widths.append(CommitBoxUndo.width(isIcon: fit.isUndoIcon))
+                }
             }
-            if case .written = generator.phase {
-                leading += 6 + (fit.isUndoIcon ? CommitBoxUndo.iconWidth : CommitBoxUndo.wordWidth)
+            if showsSigning {
+                widths.append(CommitSigningButton.width(IdentityException(repository?.identity, defaultIdentity: list?.defaultIdentity)))
             }
+            return widths
+        } commit: { fit in
+            if composer.isSlow { return CommitBoxStopCommitting.width }
+            let action = composer.action
+            return CommitButton.width(title: fit.isCommitShort ? action.shortTitle : action.title, hasMenu: composer.hasMoreWaysToCommit)
         }
-        return fit.isStacked ? max(leading, trailing) <= room : leading + Self.rowGap + trailing <= room
-    }
-}
-
-/// How wide words are in the system font, for deciding what the message box's
-/// row has room for. SwiftUI draws `.system(size:weight:)` in the same font.
-enum RowWords {
-    static func width(_ words: String, size: CGFloat, weight: NSFont.Weight = .medium) -> CGFloat {
-        let font = NSFont.systemFont(ofSize: size, weight: weight)
-        return (words as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
     }
 }
 
 /// Commit at the right of the box's row, filled with the brand's orange while
-/// a click would run, and cut by a thin line from a chevron with the Changes
-/// menu's own group: Commit, Commit and Push, and Amend (decision 98). The
-/// chevron stays while the button can't be pressed, since Amend is how an
-/// empty box gets a message to change. It's gray then only when its menu has
-/// nothing to choose either, and otherwise in ink, the way Generate's words
-/// are while they can be pressed, so that it doesn't look as dead as Commit's
-/// words beside it.
-private struct CommitButton: View {
+/// a click would run, and cut by a thin line from a chevron with the rest of
+/// the Changes menu's group: Commit and Push, or a jj workspace's own ways on
+/// (decision 98). Amend isn't there, since the row has a place for it
+/// (decision 180). The chevron is gray with Commit while its menu has nothing
+/// to choose, and in ink while it does, as with New Change.
+struct CommitButton: View {
     @Bindable var composer: CommitComposer
     /// Whether it says only its verb, for a row that's short of room.
     let isShort: Bool
     /// Whether the pointer is over the chevron.
     @State private var isHoveringMenu = false
 
-    private static let height = 26.0
-    private static let cornerRadius = 7.0
+    private static let height = BoxRow.toolHeight
+    private static let cornerRadius = BoxRow.cornerRadius
+    private static let padding: CGFloat = 11
+    private static let chevronPadding: CGFloat = 7
 
     /// How wide it is with those words: the words and their padding, and the
     /// thin line and the chevron with its own.
     static func width(title: String, hasMenu: Bool) -> CGFloat {
-        RowWords.width(title, size: 12) + 18 + (hasMenu ? 1 + 19 : 0)
+        RowWords.width(title, size: BoxRow.fontSize) + 2 * padding + (hasMenu ? 1 + BoxRow.chevronSize + 2 * chevronPadding : 0)
     }
 
     var body: some View {
@@ -413,7 +409,7 @@ private struct CommitButton: View {
             } label: {
                 Text(isShort ? action.shortTitle : action.title)
                     .lineLimit(1)
-                    .padding(.horizontal, 9)
+                    .padding(.horizontal, Self.padding)
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
             }
@@ -427,10 +423,9 @@ private struct CommitButton: View {
                 Menu {
                     CommitMenuItems(composer: composer)
                 } label: {
-                    Icon.dropdown.image
-                        .font(.system(size: 11 / 1.128, weight: .medium))
+                    BoxRow.icon(.dropdown, size: BoxRow.chevronSize, weight: .semibold)
                         .foregroundStyle(action.isEnabled ? Color.white : (canChoose ? Color.primary : Color.secondary))
-                        .padding(.horizontal, 4)
+                        .padding(.horizontal, Self.chevronPadding)
                         .frame(height: Self.height)
                         // On gray, the pointer over it fills it the way it
                         // fills any button, which the orange doesn't need.
@@ -441,12 +436,12 @@ private struct CommitButton: View {
                 .menuIndicator(.hidden)
                 .disabled(!canChoose)
                 .onHover { isHoveringMenu = $0 }
-                .help(composer.isJJWorkspace ? "Describe, or New Change" : "Commit and Push, or Amend")
+                .help(composer.isJJWorkspace ? "Describe, or New Change" : "Commit and Push")
                 .accessibilityLabel("More Ways to Commit")
             }
         }
         .buttonStyle(CommitButtonPartStyle())
-        .font(.system(size: 12, weight: .medium))
+        .font(.system(size: BoxRow.fontSize, weight: .medium))
         .foregroundStyle(action.isEnabled ? Color.white : Color.secondary)
         .frame(height: Self.height)
         .background {
@@ -530,7 +525,7 @@ private struct CommitButtonPartStyle: ButtonStyle {
 
 /// The items behind Commit's chevron, which are the Changes menu's own group for
 /// making the commit, with the same keys, in the sentence case of a menu in the
-/// window.
+/// window. Amend is in the row's menu of its own.
 struct CommitMenuItems: View {
     let composer: CommitComposer
 
@@ -549,124 +544,52 @@ struct CommitMenuItems: View {
             Button("New change") { composer.startChange() }
                 .disabled(!composer.canStartChange)
         } else {
-            gitItems
-        }
-    }
-
-    @ViewBuilder private var gitItems: some View {
-        let action = composer.action
-        Button("Commit and push") { composer.commitAndPush() }
-            .keyboardShortcut(RepositoryCommands.commitAndPushShortcut)
-            .disabled(!action.isEnabled || composer.stoppedWork != nil)
-        Divider()
-        Toggle("Amend", isOn: Binding { composer.isAmending } set: { composer.setAmending($0) })
-            .keyboardShortcut(RepositoryCommands.amendShortcut)
-            .disabled(!composer.canToggleAmend)
-    }
-}
-
-/// What kind of commit this is, when it isn't an ordinary one to the current
-/// branch, in a chip at the top of the box. Amending's is filled with ink, the
-/// way what's chosen is, and its ✕ puts the draft back.
-private struct CommitBoxChip: View {
-    let chip: CommitComposer.Chip
-    /// Whether its ✕ can be pressed, which it can't while committing or while
-    /// an agent writes.
-    let isEnabled: Bool
-    let stopAmending: () -> Void
-
-    private var isAmend: Bool { chip.kind == .amend }
-
-    var body: some View {
-        HStack(spacing: 5) {
-            icon.image
-                .font(.system(size: 12 / 1.128, weight: .medium))
-                .accessibilityHidden(true)
-            words
-                .lineLimit(1)
-                .truncationMode(.middle)
-            if isAmend {
-                Button(action: stopAmending) {
-                    Icon.x.image
-                        .font(.system(size: 10 / 1.128, weight: .semibold))
-                        .frame(width: 18, height: 18)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .opacity(isEnabled ? 0.8 : 0.4)
-                .disabled(!isEnabled)
-                .help("Stop Amending (\(RepositoryCommands.amendShortcut.symbols))")
-                .accessibilityLabel("Stop Amending")
-            }
-        }
-        .font(.system(size: 12))
-        .foregroundStyle(isAmend ? Palette.onInk : Color.primary)
-        .padding(.leading, 7)
-        .padding(.trailing, isAmend ? 2 : 8)
-        .frame(height: 22)
-        .background {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(isAmend ? Palette.ink : DialogColors.card)
-        }
-        .accessibilityElement(children: .contain)
-    }
-
-    private var words: Text {
-        chip.subject.isEmpty
-            ? Text(chip.lead)
-            : Text("\(Text(chip.lead)) \(Text(chip.subject).fontWeight(.semibold))")
-    }
-
-    private var icon: Icon {
-        switch chip.kind {
-        case .amend, .firstCommit, .detached: .commit
-        case .merge: .merge
-        case .revert: .revert
-        case .cherryPick: .cherryPick
-        case .rebase: .branch
+            Button("Commit and push") { composer.commitAndPush() }
+                .keyboardShortcut(RepositoryCommands.commitAndPushShortcut)
+                .disabled(!action.isEnabled || composer.stoppedWork != nil)
         }
     }
 }
 
-/// What Generate turns into while an agent writes: the sidebar's windows at
-/// work and Stop, with the agent's line around it lit, and the seconds so far
-/// beside it. Stop gives the box back as it was.
-private struct CommitBoxStopWriting: View {
+/// What Describe turns into while an agent writes: the sidebar's windows at
+/// work, Stop and the seconds so far, with the agent's line around it lit.
+/// Stop gives the box back as it was.
+struct CommitBoxStopWriting: View {
     let writing: MessageGenerator.Writing
     let stop: () -> Void
 
-    /// About as wide as it is, with a few seconds counted.
-    static let width = 104.0
+    private static let markSize: CGFloat = 14
+    /// Room for the seconds of nearly any message, so that what's after the
+    /// button stays put as they count up.
+    private static let secondsWidth = BoxRow.width("00 s")
+
+    static let width = 2 * BoxRow.padding + markSize + BoxRow.gap + BoxRow.width("Stop") + BoxRow.gap + secondsWidth
 
     var body: some View {
-        HStack(spacing: 7) {
-            Button(action: stop) {
-                HStack(spacing: 6) {
-                    AgentMark(state: .working)
-                    Text("Stop")
+        Button(action: stop) {
+            HStack(spacing: BoxRow.gap) {
+                AgentMark(state: .working, size: Self.markSize)
+                Text("Stop")
+                TimelineView(.periodic(from: writing.since, by: 1)) { context in
+                    Text(Self.seconds(since: writing.since, now: context.date))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: Self.secondsWidth, alignment: .leading)
                 }
-                .padding(.leading, 7)
-                .padding(.trailing, 10)
-                .frame(height: 26)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .background(DialogColors.card, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .overlay {
-                AgentOutline(shape: .outline(cornerRadius: 7), isLit: true)
-            }
-            .help(writing.describes ? "Stop describing and leave the description as it was" : "Stop generation and restore the previous message")
-            .accessibilityLabel(writing.describes ? "Stop Describing" : "Stop Generating")
-            TimelineView(.periodic(from: writing.since, by: 1)) { context in
-                let words = MessageGenerator.writingWords(writing.agent, since: writing.since, now: context.date, describes: writing.describes)
-                Text(Self.seconds(since: writing.since, now: context.date))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .help(words)
-                    .accessibilityLabel(words)
-            }
+            .padding(.horizontal, BoxRow.padding)
+            .frame(height: BoxRow.toolHeight)
+            .contentShape(Rectangle())
         }
-        .font(.system(size: 12, weight: .medium))
+        .background(DialogColors.card, in: RoundedRectangle(cornerRadius: BoxRow.cornerRadius, style: .continuous))
+        .overlay {
+            AgentOutline(shape: .outline(cornerRadius: BoxRow.cornerRadius), isLit: true)
+        }
+        .help(writing.describes ? "Stop describing and leave the description as it was" : "Stop describing and restore the previous message")
+        .accessibilityLabel("Stop Describing")
+        // Without the seconds, which would be read again each time they
+        // change.
+        .accessibilityValue(MessageGenerator.writingWords(writing.agent, since: writing.since, now: writing.since))
         .fixedSize()
     }
 
@@ -683,7 +606,7 @@ private struct CommitBoxStopWriting: View {
 private struct CommitBoxStopCommitting: View {
     let stop: () -> Void
 
-    static let width = 72.0
+    static let width: CGFloat = 78
 
     var body: some View {
         Button(action: stop) {
@@ -692,14 +615,13 @@ private struct CommitBoxStopCommitting: View {
                     .controlSize(.mini)
                 Text("Stop")
             }
-            .padding(.leading, 8)
-            .padding(.trailing, 10)
-            .frame(height: 26)
+            .padding(.leading, 9)
+            .padding(.trailing, 11)
+            .frame(height: BoxRow.toolHeight)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .font(.system(size: 12, weight: .medium))
-        .background(DialogColors.card, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .font(.system(size: BoxRow.fontSize, weight: .medium))
+        .background(DialogColors.card, in: RoundedRectangle(cornerRadius: BoxRow.cornerRadius, style: .continuous))
         .help("Stop the Commit")
         .accessibilityLabel("Stop the Commit")
         .fixedSize()
@@ -709,38 +631,39 @@ private struct CommitBoxStopCommitting: View {
 /// Undo beside Rewrite, once an agent has written the message: the sidebar's dot
 /// for what finished and the word, or an arrow where the row is short of room.
 /// Its tooltip says who wrote the message and how fast.
-private struct CommitBoxUndo: View {
+struct CommitBoxUndo: View {
     let written: MessageGenerator.Written
     let isIcon: Bool
     let undo: () -> Void
 
-    static let iconWidth = 26.0
-    static var wordWidth: Double { 6 + 6 + 5 + RowWords.width("Undo", size: 12) + 6 }
+    private static let markSize: CGFloat = 12
+
+    static func width(isIcon: Bool) -> CGFloat {
+        isIcon ? BoxRow.iconWidth : 2 * BoxRow.padding + markSize + BoxRow.gap + BoxRow.width("Undo")
+    }
 
     var body: some View {
         Button(action: undo) {
             Group {
                 if isIcon {
-                    Icon.undo2.image
-                        .font(.system(size: 13 / 1.128, weight: .medium))
-                        .frame(width: Self.iconWidth, height: 26)
+                    BoxRow.icon(.undo2, size: 14)
+                        .frame(width: BoxRow.iconWidth, height: BoxRow.toolHeight)
                         .overlay(alignment: .topTrailing) {
                             AgentMark(state: .finished, size: 10)
                                 .padding(1)
                         }
                 } else {
-                    HStack(spacing: 5) {
-                        AgentMark(state: .finished, size: 12)
+                    HStack(spacing: BoxRow.gap) {
+                        AgentMark(state: .finished, size: Self.markSize)
                         Text("Undo")
                     }
-                    .padding(.horizontal, 6)
-                    .frame(height: 26)
+                    .padding(.horizontal, BoxRow.padding)
+                    .frame(height: BoxRow.toolHeight)
                 }
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .font(.system(size: 12, weight: .medium))
+        .modifier(BoxToolFill())
         .foregroundStyle(Palette.action)
         .help("\(MessageGenerator.writtenWords(written)) Restore the previous commit message.")
         .accessibilityLabel("Undo")
@@ -765,7 +688,7 @@ private struct CommitBoxBars: View {
         }
         .frame(height: 48, alignment: .top)
         .accessibilityElement()
-        .accessibilityLabel("Generating commit message")
+        .accessibilityLabel("Describing the changes")
     }
 
     private func bar(_ width: CGFloat) -> some View {
@@ -890,6 +813,21 @@ private struct CommitFailure: View {
     }
 }
 
+/// A text view that can be asked for the keyboard before it's in a window, as
+/// when the box shows because someone is about to write in it.
+final class MessageTextView: NSTextView {
+    private var takesKeyboardInWindow = false
+
+    func takeKeyboard() {
+        takesKeyboardInWindow = window?.makeFirstResponder(self) == nil
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if takesKeyboardInWindow, window != nil { takeKeyboard() }
+    }
+}
+
 /// The text view for a commit's message. It's AppKit's rather than SwiftUI's, to
 /// put the first line in bold as it's typed, and to leave Tab for moving on.
 struct MessageEditor: NSViewRepresentable {
@@ -932,7 +870,7 @@ struct MessageEditor: NSViewRepresentable {
 
     /// What `makeNSView` makes, which tests call without SwiftUI's context.
     func makeScrollView(coordinator: Coordinator) -> NSScrollView {
-        let textView = NSTextView(usingTextLayoutManager: false)
+        let textView = MessageTextView(usingTextLayoutManager: false)
         textView.delegate = coordinator
         textView.isRichText = false
         textView.importsGraphics = false
@@ -950,7 +888,7 @@ struct MessageEditor: NSViewRepresentable {
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
         // No Writing Tools, whose Write with Siri bubble macOS 27 puts at the
-        // cursor in an empty text view. The Generate button writes messages.
+        // cursor in an empty text view. The Describe button writes messages.
         textView.writingToolsBehavior = .none
         textView.setAccessibilityLabel(label)
 
@@ -984,7 +922,7 @@ struct MessageEditor: NSViewRepresentable {
         }
         if focusRequests != coordinator.focusRequests {
             coordinator.focusRequests = focusRequests
-            textView.window?.makeFirstResponder(textView)
+            textView.takeKeyboard()
         }
         // A new width can change how many lines there are. New text has been
         // measured already, on its way to a height that glides.
@@ -996,7 +934,7 @@ struct MessageEditor: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: MessageEditor
-        weak var textView: NSTextView?
+        weak var textView: MessageTextView?
         var focusRequests: Int
         /// Whether the text view is taking text from the binding, which it
         /// then doesn't need to give back.

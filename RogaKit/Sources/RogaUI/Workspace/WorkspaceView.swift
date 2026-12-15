@@ -95,6 +95,45 @@ private struct DiskChangesSeen: View {
     }
 }
 
+/// Hands the model of the worktree a window shows what's going on in all of
+/// its repository's worktrees, for their rows at the top of history (decision
+/// 176). It's a view of its own, as `AgentMarksSeen` is, so that what agents
+/// say and the files they change update nothing else in the window.
+private struct LiveWorktreesSeen: View {
+    let repository: ListedRepository
+    /// The folder of the worktree the window shows.
+    let shown: String
+    let model: RepositoryModel
+    let monitor: AgentMonitor
+    let list: RepositoryList
+    /// Whether the rows show what agents are doing, as the sidebar does.
+    var marks = AgentMarksSetting()
+
+    var body: some View {
+        Color.clear
+            .accessibilityHidden(true)
+            .onChange(of: worktrees, initial: true) { _, worktrees in
+                model.show(liveWorktrees: worktrees)
+            }
+    }
+
+    /// Every worktree with files, in the order git lists them.
+    private var worktrees: [LiveWorktree] {
+        WorktreeMenu.facts(of: repository, shown: shown, model: model, agents: marks.monitor(monitor), in: list)
+            .filter { !$0.worktree.isBare }
+            .enumerated()
+            .filter { !$0.element.worktree.isPrunable }
+            .map { index, facts in
+                LiveWorktree(
+                    facts: facts,
+                    stagedFiles: repository.stagedFiles[facts.worktree.path] ?? 0,
+                    agent: BranchBar.agentLine(worktree: facts.worktree, monitor: monitor, marks: marks, list: list),
+                    index: index
+                )
+            }
+    }
+}
+
 /// The contents of a Roga window: the sidebar, and the worktree selected in
 /// it.
 public struct WorkspaceView: View {
@@ -108,33 +147,35 @@ public struct WorkspaceView: View {
     @State private var recent = RecentWorktrees()
     @State private var sidebarVisibility = SidebarVisibility()
     @AppStorage(SidebarWidth.key) private var sidebarWidth = SidebarWidth.initial
-    @SceneStorage("showsRefsPanel") private var wantsRefsPanel = true
     /// How much room the panels under history take in this window.
     @SceneStorage("lowerPanelSize") private var lowerPanelSize = LowerPanelSize.regular
-    @AppStorage("refsPanelWidth") private var refsPanelWidth = RefsPanelVisibility.defaultWidth
-    /// Whether the refs panel fits in the column that holds the worktree and the
-    /// panel. It's kept rather than the column's width, which changes on every
-    /// frame of a drag and would update the whole window each time.
-    @State private var refsPanelFits = true
     /// Whether the window is in full screen, where the title row keeps no room
     /// for the traffic lights, since they slide down with the menu bar.
     @State private var isFullScreen = false
     /// Where the middle's part of the title row starts, from the window's
     /// leading edge, which moves as the sidebar shows or hides.
     @State private var titleRowMinX: CGFloat = 0
+    /// Whether the middle of the window has room for the files and the diff
+    /// beside history (decision 175).
+    @State private var fitsPanelsBeside = false
+    /// The same for blame, which needs more room.
+    @State private var fitsBlameBeside = false
     @State private var showsSettings = false
     /// The sidebar row whose popover for a new worktree is open (decision 82).
     @State private var newWorktreeRow: WorktreeSelection?
     /// Whether Clone Repository… asked the sidebar for Add Repositories' clone
     /// form (decision 113).
     @State private var asksToClone = false
-    /// The worktree whose popover for a new worktree is open on its tab, or on
-    /// the button after the tabs for the main worktree (decision 95).
-    @State private var newWorktreeTab: WorktreeSelection?
-    /// Deleting a worktree, and finding a worktree's missing folder, from the
-    /// menu of its tab. The sidebar has its own for its rows' menus.
-    @State private var tabDeletions = WorktreeDeletionModel()
-    @State private var tabRepairs = WorktreeRepairModel()
+    /// The new worktree asked for from a worktree's row in history, the menu on
+    /// the repository's name or the menu bar, until it has a name (decision
+    /// 176).
+    @State private var newWorktree: NewWorktreeRequest?
+    /// Deleting a worktree, and finding a worktree's missing folder, from its
+    /// row in history. The sidebar has its own for its rows' menus.
+    @State private var deletions = WorktreeDeletionModel()
+    @State private var repairs = WorktreeRepairModel()
+    /// The terminal that the menus of worktrees' rows name.
+    @AppStorage(TerminalApp.key) private var terminal = TerminalApp.terminal
     @Environment(\.openWindow) private var openWindow
     /// Which window `openSettings` shows Settings on, which keeps it equal from
     /// one update of the window to the next.
@@ -168,10 +209,22 @@ public struct WorkspaceView: View {
         Binding {
             window?.selection
         } set: { selection in
+            handOver(to: selection)
             var changed = window ?? WorkspaceWindow()
             changed.selection = selection
             window = changed
         }
+    }
+
+    /// Has the worktree about to show start from the history on screen, when
+    /// it's another of the same repository's, so that the graph stays still as
+    /// the window goes from one to the other (decision 176).
+    private func handOver(to selection: WorktreeSelection?) {
+        guard let selection, let shown = window?.selection, selection != shown, selection.repository == shown.repository,
+              let model = shownModel, let repository = list.repository(at: shown.repository), case .open(let session) = repository.state,
+              repository.worktrees.contains(where: { $0.path == selection.worktree })
+        else { return }
+        self.model(for: selection, session: session).takeHistory(from: model)
     }
 
     public var body: some View {
@@ -370,6 +423,10 @@ public struct WorkspaceView: View {
     /// The sidebar and the worktree selected in it, or in a standalone window,
     /// the worktree alone (decision 169).
     private var workspace: some View {
+        tellingMenuBar(sidebarOrWorktree)
+    }
+
+    private var sidebarOrWorktree: some View {
         Group {
             if isStandalone {
                 worktreeColumn
@@ -377,7 +434,7 @@ public struct WorkspaceView: View {
                 sidebarAndWorktree
             }
         }
-        .dialog { tabDeletions.dialog ?? tabRepairs.dialog }
+        .dialog { deletions.dialog ?? repairs.dialog }
         .navigationTitle(title)
         .onAppear {
             startTakingFolderRequests()
@@ -412,23 +469,30 @@ public struct WorkspaceView: View {
             if let selected = window?.selection, let (repository, worktree) = shown, worktree != nil, let model = shownModel {
                 DiskChangesSeen(repository: repository, worktree: selected.worktree, model: model)
                     .id(selected)
+                LiveWorktreesSeen(repository: repository, shown: selected.worktree, model: model, monitor: agentMonitor, list: list)
+                    .id(selected)
             }
         }
-        // Without these in a standalone window, Open… opens a new main
-        // window, and Clone… and the sidebar's command are off.
-        .focusedSceneValue(\.selection, focusedSelection)
-        .focusedSceneValue(\.worktreeCommands, worktreeCommands)
-        .focusedSceneValue(\.sidebarVisibility, focusedSidebarVisibility)
-        .focusedSceneValue(\.asksToClone, focusedAsksToClone)
-        .focusedSceneValue(\.refsPanelVisibility, refsPanelVisibility)
-        .focusedSceneValue(\.showsSettings, $showsSettings)
-        .environment(\.openSettings, openSettings)
-        .focusedSceneValue(\.openSettings, openSettings)
+    }
+
+    /// Gives the menu bar what its commands act on in this window.
+    private func tellingMenuBar(_ content: some View) -> some View {
+        content
+            // Without these in a standalone window, Open… opens a new main
+            // window, and Clone… and the sidebar's command are off.
+            .focusedSceneValue(\.selection, focusedSelection)
+            .focusedSceneValue(\.worktreeCommands, worktreeCommands)
+            .focusedSceneValue(\.deleteSelectedWorktree, deleteShownWorktree)
+            .focusedSceneValue(\.sidebarVisibility, focusedSidebarVisibility)
+            .focusedSceneValue(\.asksToClone, focusedAsksToClone)
+            .focusedSceneValue(\.showsSettings, $showsSettings)
+            .environment(\.openSettings, openSettings)
+            .focusedSceneValue(\.openSettings, openSettings)
     }
 
     /// The sidebar beside the worktree, with a line between them that drags
-    /// to resize the sidebar. It's a column Roga draws itself, as the refs
-    /// panel is, rather than macOS's split view, which macOS 26 floats as a
+    /// to resize the sidebar. It's a column Roga draws itself, rather than
+    /// macOS's split view, which macOS 26 floats as a
     /// panel of glass under the title bar, away from the traffic lights and
     /// the window's edges (decision 170).
     private var sidebarAndWorktree: some View {
@@ -437,12 +501,10 @@ public struct WorkspaceView: View {
             width: $sidebarWidth,
             minimumWidth: SidebarWidth.minimum,
             maximumWidth: SidebarWidth.maximum,
-            minimumMainWidth: RefsPanelVisibility.minimumMiddleWidth,
-            edge: .leading,
-            keepsHiddenPanel: true
+            minimumMainWidth: SidebarWidth.minimumBeside
         ) {
             worktreeColumn
-        } side: { _ in
+        } side: {
             VStack(spacing: 0) {
                 // The sidebar's part of the title row, which the traffic
                 // lights and the sidebar's button sit over.
@@ -465,28 +527,19 @@ public struct WorkspaceView: View {
         }
     }
 
-    /// The worktree, with the title row above it and the refs panel beside it.
+    /// The worktree, with the title row above it.
     private var worktreeColumn: some View {
-        SidePanelColumns(
-            isShown: refsPanelVisibility.isShowing,
-            width: $refsPanelWidth,
-            minimumWidth: RefsPanelVisibility.defaultWidth,
-            maximumWidth: RefsPanelVisibility.maximumWidth,
-            minimumMainWidth: RefsPanelVisibility.minimumMiddleWidth
-        ) {
-            VStack(spacing: 0) {
-                titleRow
-                detail
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        } side: { _ in
-            refsPanel
+        VStack(spacing: 0) {
+            titleRow
+            detail
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onGeometryChange(for: Bool.self) { PanelArrangement.fitsBeside(width: $0.size.width) } action: { fitsPanelsBeside = $0 }
+                .onGeometryChange(for: Bool.self) { PanelArrangement.fitsBeside(width: $0.size.width, review: PanelArrangement.minimumBlameWidth) } action: { fitsBlameBeside = $0 }
         }
-        // The title row and the refs panel's header go up to the top of
-        // the window, where the traffic lights are.
+        // The title row goes up to the top of the window, where the traffic
+        // lights are.
         .ignoresSafeArea(.container, edges: .top)
         .background(Palette.surface)
-        .onGeometryChange(for: Bool.self) { RefsPanelVisibility.fits(column: $0.size.width) } action: { refsPanelFits = $0 }
     }
 
     /// Whether the window shows one repository with no sidebar (decision 169).
@@ -508,53 +561,27 @@ public struct WorkspaceView: View {
         }
     }
 
-    private var refsPanelVisibility: RefsPanelVisibility {
-        RefsPanelVisibility(isWanted: refsPanelWanted, fits: refsPanelFits)
-    }
-
-    /// Whether the panels under history are maximized over the room the refs
-    /// panel would take.
-    private var coversRefsPanel: Bool {
-        lowerPanelSize == .maximized && shownModel?.phase.isReady == true
-    }
-
-    /// Whether the refs panel is wanted. It isn't while the panels under history
-    /// cover its room, and asking for it then puts them back, so that Show Refs
-    /// and switching branches still show it.
-    private var refsPanelWanted: Binding<Bool> {
-        let isCovered = coversRefsPanel
-        let wantsRefsPanel = $wantsRefsPanel
-        let lowerPanelSize = $lowerPanelSize
-        return Binding {
-            wantsRefsPanel.wrappedValue && !isCovered
-        } set: { wanted in
-            if wanted, isCovered { lowerPanelSize.wrappedValue = .regular }
-            wantsRefsPanel.wrappedValue = wanted
-        }
-    }
-
-    /// The refs of the repository whose worktree the window shows.
-    @ViewBuilder private var refsPanel: some View {
-        if let selected = window?.selection,
-           let repository = list.repository(at: selected.repository),
-           case .open(let session) = repository.state,
-           repository.worktrees.contains(where: { $0.path == selected.worktree }) {
-            RefsPanel(model: model(for: selected, session: session), visibility: refsPanelVisibility, showWorktree: showWorktree(of: selected, session: session))
-                .id(selected)
-        } else {
-            RefsPanelPlaceholder(visibility: refsPanelVisibility, asksToChooseWorktree: !isStandalone)
-        }
+    /// Where the files and the diff go: beside history when the middle of the
+    /// window has room. While they're maximized they cover it instead, as they
+    /// do in a narrow window, with the branch's row and the message box where
+    /// they are there, since the composer goes with history (decision 175).
+    /// Blame goes under history too, until there's room for its gutter and the
+    /// code beside it.
+    private func panelArrangement(of model: RepositoryModel) -> PanelArrangement {
+        if case .failed = model.phase { return .under }
+        let fits = model.showsBlame ? fitsBlameBeside : fitsPanelsBeside
+        return fits && lowerPanelSize != .maximized ? .beside : .under
     }
 
     /// What shows another of a repository's worktrees in the window, by its
-    /// folder, because of a branch that it has checked out. The worktree's model
-    /// remembers what was selected the last time it showed, so the branch's commit
-    /// replaces that.
+    /// folder, because of its row in history, or of a branch that it has
+    /// checked out. The branch's commit is selected then, rather than the
+    /// worktree's changes.
     private func showWorktree(of selected: WorktreeSelection, session: RepositorySession) -> (String, ObjectID?) -> Void {
         { worktree, commit in
             let shown = WorktreeSelection(repository: selected.repository, worktree: worktree)
-            if let commit { model(for: shown, session: session).select(commit: commit) }
             selection.wrappedValue = shown
+            if let commit { model(for: shown, session: session).select(commit: commit) }
         }
     }
 
@@ -657,29 +684,53 @@ public struct WorkspaceView: View {
             if let worktree = repository.worktrees.first(where: { $0.path == selected.worktree }) {
                 let model = self.model(for: selected, session: session)
                 let showWorktree = self.showWorktree(of: selected, session: session)
+                let arrangement = panelArrangement(of: model)
+                let actions = worktreeActions(in: repository)
                 // The branch's row stays above history while the panels under
-                // it are maximized, as the title row did before it.
+                // it are maximized, as the title row did before it. With them
+                // beside history, the composer has what the row does.
                 VStack(spacing: 0) {
-                    BranchBar(
-                        model: model,
-                        worktree: worktree,
-                        monitor: agentMonitor,
-                        list: list,
-                        repositoryName: repository.name,
-                        folderName: repository.folderName,
-                        switchBranch: refsPanelVisibility.fits ? {
-                            refsPanelVisibility.isWanted.wrappedValue = true
-                            model.refs.showFilter()
-                        } : nil,
-                        unlock: { tabRepairs.unlock(worktree, in: repository, list: list) },
-                        showWorktree: showWorktree
-                    )
-                    RepositoryView(model: model, showWorktree: showWorktree, lowerPanelSize: $lowerPanelSize)
+                    if arrangement == .under {
+                        BranchBar(
+                            model: model,
+                            worktree: worktree,
+                            monitor: agentMonitor,
+                            list: list,
+                            repositoryName: repository.name,
+                            folderName: repository.folderName,
+                            actions: actions,
+                            showWorktree: showWorktree
+                        )
+                        .id(selected)
+                    }
+                    RepositoryView(model: model, arrangement: arrangement, showWorktree: showWorktree, lowerPanelSize: fitsPanelsBeside ? $lowerPanelSize.withoutMinimized : $lowerPanelSize) {
+                        GraphComposer(
+                            model: model,
+                            worktree: worktree,
+                            monitor: agentMonitor,
+                            list: list,
+                            repositoryName: repository.name,
+                            folderName: repository.folderName,
+                            actions: actions,
+                            showWorktree: showWorktree
+                        )
+                    }
                 }
+                .onChange(of: RowRoom(worktree: selected, arrangement: arrangement), initial: true) {
+                    // History is short over the panels, so it has room for
+                    // fewer worktrees' rows there.
+                    model.topRowLimit = arrangement == .beside ? RepositoryModel.mostTopRows : RepositoryModel.mostTopRowsWhenShort
+                }
+                .environment(\.worktreeRowMenu, worktreeRowMenu(in: repository))
+                .environment(\.canMinimizePanels, !fitsPanelsBeside)
+                .focusedSceneValue(\.canMinimizePanels, !fitsPanelsBeside)
                 // For who the worktree's commits go out as, in the message box
                 // (decision 105).
                 .environment(repository)
-                .id(selected)
+                // The graph stays as the window goes from one of the
+                // repository's worktrees to another, and what belongs to the
+                // worktree around it has an identity of its own.
+                .id(selected.repository)
             } else {
                 // The worktree is gone, and resolving the selection moves the
                 // window to the main worktree.
@@ -687,6 +738,13 @@ public struct WorkspaceView: View {
                     .controlSize(.small)
             }
         }
+    }
+
+    /// Where the panels go, which says how many rows worktrees get at the top
+    /// of the shown one's history.
+    private struct RowRoom: Equatable {
+        var worktree: WorktreeSelection
+        var arrangement: PanelArrangement
     }
 
     private var shown: (ListedRepository, Worktree?)? {
@@ -704,30 +762,40 @@ public struct WorkspaceView: View {
     }
 
     /// The middle's part of the row along the top of the window, which Roga
-    /// draws itself (decision 96). It has the shown repository's worktrees as
-    /// tabs (decision 95), or the repository's name until it's open and git has
-    /// listed them. When there's no room, the tabs get narrower and their names
-    /// fade out at their ends. The tabs keep clear of the traffic lights and
+    /// draws itself (decision 96). It has the shown repository's name, whose
+    /// menu lists its worktrees, and how many of its agents are waiting, working
+    /// and finished (decision 176). Both keep clear of the traffic lights and
     /// the sidebar's button, which stay in the window's corner, wherever the
-    /// row is as the sidebar shows or hides. After the tabs comes who the
+    /// row is as the sidebar shows or hides. At the row's end is who the
     /// repository's commits go out as, for every worktree and agent in it
-    /// (decision 105). While the refs panel is hidden, the row ends with the
-    /// panel's button, where the panel has it (decision 85).
+    /// (decision 105), and the button that opens the refs card.
     private var titleRow: some View {
         HStack(spacing: 0) {
-            tabs
+            repositoryBar
                 .padding(.leading, titleRowLeading + 8)
-                // As tall as the row, so that cutting off the tabs that don't
-                // fit leaves the shown tab's shadow under it.
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .clipped()
+            // History's order is at the end of the branch's row, when there is
+            // one.
+            if let model = shownModel, model.phase.isReady, panelArrangement(of: model) == .beside {
+                HistoryCommands(model: model)
+                    .padding(.leading, 8)
+            }
             if let repository = shown?.0 {
                 IdentityButton(repository: repository, list: list)
                     .padding(.leading, 8)
             }
-            if !refsPanelVisibility.isShowing {
-                RefsPanelToggle(visibility: refsPanelVisibility)
-                    .padding(.leading, 8)
+            if let model = shownModel, let (repository, worktree) = shown, let worktree, let selected = window?.selection, case .open(let session) = repository.state {
+                RefsButton(
+                    model: model,
+                    worktree: worktree,
+                    repositoryName: repository.name,
+                    folderName: repository.folderName,
+                    actions: worktreeActions(in: repository),
+                    showWorktree: showWorktree(of: selected, session: session)
+                )
+                .id(selected)
+                .padding(.leading, 8)
             }
         }
         .padding(.trailing, TitleBar.trailingInset)
@@ -758,37 +826,37 @@ public struct WorkspaceView: View {
         return max(0, corner - titleRowMinX)
     }
 
-    @ViewBuilder private var tabs: some View {
-        Group {
-            if let selected = window?.selection, let repository = shown?.0, !repository.worktrees.isEmpty {
-                WorktreeTabStrip(
-                    repository: repository,
-                    shown: selected.worktree,
-                    model: shownModel,
-                    monitor: agentMonitor,
-                    list: list,
-                    actions: tabActions(for: repository),
-                    newWorktreeFrom: $newWorktreeTab
-                )
-            } else {
-                Text(title)
-                    .font(.system(size: 13, weight: .medium))
-                    .fixedSize()
-                    .help(title)
-                    // In line with a tab's icon, when there are tabs.
-                    .padding(.leading, 9)
-            }
+    @ViewBuilder private var repositoryBar: some View {
+        if let selected = window?.selection, let repository = shown?.0, !repository.worktrees.isEmpty {
+            RepositoryBar(
+                repository: repository,
+                shown: selected.worktree,
+                model: shownModel,
+                monitor: agentMonitor,
+                list: list,
+                actions: worktreeActions(in: repository),
+                newWorktree: $newWorktree,
+                create: createWorktree
+            )
+        } else {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .lineLimit(1)
+                .fixedSize()
+                .help(title)
+                // In line with the icon of a repository's name.
+                .padding(.leading, 9)
         }
-        .lineLimit(1)
     }
 
-    /// What the tabs of a repository's worktrees do, which is what the rows of
+    /// What the rows of a repository's worktrees do, which is what the rows of
     /// the sidebar do for them.
-    private func tabActions(for repository: ListedRepository) -> WorktreeTabActions {
+    private func worktreeActions(in repository: ListedRepository) -> WorktreeActions {
         func selected(_ folder: String) -> WorktreeSelection {
             WorktreeSelection(repository: repository.path, worktree: folder)
         }
-        return WorktreeTabActions(
+        return WorktreeActions(
+            repository: repository,
             show: { folder in
                 selection.wrappedValue = selected(folder)
             },
@@ -796,21 +864,38 @@ public struct WorkspaceView: View {
             openInNewWindow: { folder in
                 openWindow(value: WorkspaceWindow(selection: selected(folder), isStandalone: isStandalone))
             },
-            createWorktree: { folder, name in
-                await createWorktree(from: selected(folder), named: name)
+            newWorktree: { folder, place in
+                newWorktree = NewWorktreeRequest(start: selected(folder), place: place)
             },
             locate: { worktree in
-                tabRepairs.locate(worktree, in: repository, list: list) { selection.wrappedValue = $0 }
+                repairs.locate(worktree, in: repository, list: list) { selection.wrappedValue = $0 }
             },
             delete: { worktree in
-                tabDeletions.askToDelete(worktree, in: repository, list: list)
+                deletions.askToDelete(worktree, in: repository, list: list)
             },
             unlock: { worktree in
-                tabRepairs.unlock(worktree, in: repository, list: list)
+                repairs.unlock(worktree, in: repository, list: list)
             },
-            locateRepository: { locate(repository) },
             removeRepository: isStandalone ? nil : { list.remove(repository) }
         )
+    }
+
+    /// What right-clicking a worktree's row in history offers, by its folder.
+    private func worktreeRowMenu(in repository: ListedRepository) -> (String) -> [RefMenu.Entry] {
+        let actions = worktreeActions(in: repository)
+        let terminal = terminal
+        return { folder in
+            guard let worktree = repository.worktrees.first(where: { $0.path == folder }) else { return [] }
+            return actions.menu(forWorktree: worktree, terminal: terminal.installedOrTerminal)
+        }
+    }
+
+    /// Deletes the worktree on screen, for the menu bar's Delete Worktree… in a
+    /// standalone window, where there's no sidebar to select it in.
+    private var deleteShownWorktree: (() -> Void)? {
+        guard isStandalone, let (repository, worktree) = shown, let worktree, !worktree.isMain,
+              !repository.deletingWorktrees.contains(worktree.path) else { return nil }
+        return { deletions.askToDelete(worktree, in: repository, list: list) }
     }
 
     /// What the menu bar's worktree commands do for the worktree on screen.
@@ -828,7 +913,7 @@ public struct WorkspaceView: View {
     }
 
     /// What the menu bar does with the worktree on screen, and the other
-    /// worktrees of its repository, in the order of their tabs.
+    /// worktrees of its repository, in the order git lists them.
     private var worktreeCommands: WorktreeCommands? {
         guard let selected = window?.selection, let (repository, worktree) = shown, let worktree else { return nil }
         return WorktreeMenu.commands(of: repository, shown: worktree, actions: worktreeMenuActions(shown: worktree, selected: selected, model: shownModel))
@@ -849,15 +934,14 @@ public struct WorkspaceView: View {
     }
 
     /// What the menu bar's New Worktree… does for the worktree on screen: it opens
-    /// the popover on that worktree's tab, or for the main worktree on the button
-    /// after the tabs (decision 95). The tabs show whether or not the sidebar
-    /// does, so there's always somewhere to hang it from.
+    /// the card under the repository's name (decision 176), which shows whether
+    /// or not the sidebar does, so there's always somewhere to hang it from.
     private func startNewWorktree(from selected: WorktreeSelection) {
-        newWorktreeTab = selected
+        newWorktree = NewWorktreeRequest(start: selected)
     }
 
-    /// Makes a new branch in a new worktree, from the worktree of the sidebar row
-    /// whose popover asked, and shows it. The window needn't show that worktree
+    /// Makes a new branch in a new worktree, from the worktree of the row whose
+    /// popover asked, and shows it. The window needn't show that worktree
     /// first, so the command runs here rather than through its model, which may
     /// not exist (decision 82).
     ///
@@ -888,7 +972,7 @@ public struct WorkspaceView: View {
             return error.dialogMessage
         }
         if newWorktreeRow == row { newWorktreeRow = nil }
-        if newWorktreeTab == row { newWorktreeTab = nil }
+        if newWorktree?.start == row { newWorktree = nil }
         // The window can only show a worktree the sidebar knows about.
         await list.refresh(repositoryAt: row.repository)
         model?.refsChanged()

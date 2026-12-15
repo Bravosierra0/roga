@@ -141,7 +141,7 @@ struct SettingsPagesTests {
 
     @Test func everySettingOnARowSaysWhatItDoes() throws {
         #expect(SettingsGroup.installation.description == "Requires Git \(SetupWords.minimumGit) or later.")
-        #expect(SettingsGroup.agents.description == "Generate, Resolve and Fix use the default agent with tools turned off. Their input is sent to the agent's provider.")
+        #expect(SettingsGroup.agents.description == "Describe, Resolve and Fix use the default agent with tools turned off. Their input is sent to the agent's provider.")
         #expect(SettingsGroup.openIn.description == nil)
         let words = try #require(SettingsGroup.installation.styledDescription)
         #expect(words.runs.count == 1)
@@ -665,7 +665,7 @@ struct SettingsPagesTests {
         defer { clean() }
         let agents = provider(lookups: [.claude: .found(Self.claude), .codex: .notFound])
         #expect(CustomAgentWords.terminal("ollama run qwen2.5-coder:7b ") == [
-            .comment("Instructions and staged diff supplied via standard input"),
+            .comment("Instructions and diff supplied via standard input"),
             .program(ProgramCommand("/bin/sh", ["-c", "ollama run qwen2.5-coder:7b"])),
         ])
         let ollama = agents.addCustomAgent(name: "Ollama", command: "ollama run qwen2.5-coder:7b")
@@ -674,7 +674,7 @@ struct SettingsPagesTests {
         #expect(notDefault.message?.plain == "Its command will no longer run.")
         agents.setDefaultAgent(.custom(ollama.id))
         let isDefault = CustomAgentWords.deleteDialog(ollama, agents: agents, cancel: {}, delete: {})
-        #expect(isDefault.message?.plain == "Its command will no longer run. Generate, Resolve and Fix will use Claude Code.")
+        #expect(isDefault.message?.plain == "Its command will no longer run. Describe, Resolve and Fix will use Claude Code.")
     }
 
     /// The Instructions box shows every line. In the Settings sheet the text
@@ -822,7 +822,7 @@ struct SettingsPagesTests {
         // The folder goes once the test is done.
         #expect(directory.map { !FileManager.default.fileExists(atPath: $0) } == true)
         let words = AgentTestRun.replied(in: .milliseconds(2400), lines: 2)
-        #expect(words.time == "Generated in 2.4 s")
+        #expect(words.time == "Written in 2.4 s")
         #expect(words.rest == "two-line commit message from a sample diff.")
         #expect(AgentTestRun.replied(in: .seconds(6), lines: 14).rest == "14-line commit message from a sample diff.")
     }

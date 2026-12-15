@@ -764,7 +764,8 @@ struct AgentMonitorTests {
         provider.setStateForTests(
             lookups: [.claude: .found(installation), .codex: .notFound],
             hookStatus: hooks.map { [.claude: $0] } ?? [:],
-            programs: Programs(searchPath: folder)
+            // Its own folder for Claude Code's files, rather than the real one.
+            programs: Programs(searchPath: folder, environment: ["CLAUDE_CONFIG_DIR": folder + "/claude-config"])
         )
         return (provider, log, folder)
     }
@@ -942,6 +943,67 @@ struct AgentMonitorTests {
         monitor.now = { [start] in start.addingTimeInterval(600 + 91 + 91) }
         #expect(await AgentTestSupport.eventually { monitor.summary(forWorktree: "/git/api", in: list) == nil })
         #expect(askedForSessions(log) > 4)
+    }
+
+    /// Where Claude Code writes the status of the session in `listing`.
+    private func statusFile(in folder: String) throws -> String {
+        let sessions = folder + "/claude-config/sessions"
+        try FileManager.default.createDirectory(atPath: sessions, withIntermediateDirectories: true)
+        return sessions + "/\(ProcessInfo.processInfo.processIdentifier).json"
+    }
+
+    /// A session from before the hooks were installed says nothing as its next
+    /// turn starts or ends, with or without changes in the worktree. Claude
+    /// Code writes its status down, and Roga asks then, and not in between.
+    @Test func aSessionWithoutHooksShowsItsNextTurn() async throws {
+        let (provider, log, folder) = try provider(listing: listing("idle"))
+        let sessions = folder + "/sessions.json"
+        let status = try statusFile(in: folder)
+        try "{}".write(toFile: status, atomically: false, encoding: .utf8)
+        // It never checks by itself, so only the file can make it ask.
+        let monitor = listeningMonitor(in: folder)
+        monitor.start(agents: provider)
+        defer { monitor.stop() }
+        await monitor.askClaude(always: true)
+        #expect(monitor.summary(forWorktree: "/git/api", in: list) == nil)
+        #expect(askedForSessions(log) == 1)
+
+        // Another session's file, or one that isn't a session's, says nothing
+        // about it.
+        try "{}".write(toFile: folder + "/claude-config/sessions/1.json", atomically: false, encoding: .utf8)
+        try "{}".write(toFile: folder + "/claude-config/sessions/notes.txt", atomically: false, encoding: .utf8)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(askedForSessions(log) == 1)
+
+        for (next, state) in [("busy", AgentSummary.State.working), ("waiting", .waiting(.permission)), ("busy", .working), ("idle", nil)] {
+            try listing(next).write(toFile: sessions, atomically: true, encoding: .utf8)
+            try next.write(toFile: status, atomically: false, encoding: .utf8)
+            #expect(await AgentTestSupport.eventually { monitor.summary(forWorktree: "/git/api", in: list)?.state == state })
+        }
+
+        // Once a hook speaks for it, its file doesn't matter.
+        monitor.receive(event("UserPromptSubmit", "old", in: "/git/api", at: 700, pid: ProcessInfo.processInfo.processIdentifier))
+        let asked = askedForSessions(log)
+        try "idle".write(toFile: status, atomically: false, encoding: .utf8)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(askedForSessions(log) == asked)
+        #expect(monitor.summary(forWorktree: "/git/api", in: list)?.state == .working)
+    }
+
+    /// Asking about one session leaves the ones their hooks speak for alone.
+    @Test func anAnswerAboutOneSessionLeavesTheOthersToTheirHooks() async throws {
+        let both = #"[{"sessionId":"quiet","status":"idle","cwd":"/git/api"},{"sessionId":"done","status":"busy","cwd":"/git/api-login"}]"#
+        let (provider, _, folder) = try provider(listing: both)
+        let monitor = listeningMonitor(in: folder)
+        monitor.start(agents: provider)
+        defer { monitor.stop() }
+        monitor.receive(event("UserPromptSubmit", "quiet", in: "/git/api", at: 0))
+        monitor.receive(event("UserPromptSubmit", "done", in: "/git/api-login", at: 0))
+        monitor.receive(event("Stop", "done", in: "/git/api-login", at: 90))
+        monitor.now = { [start] in start.addingTimeInterval(91) }
+        await monitor.askClaude()
+        #expect(monitor.summary(forWorktree: "/git/api", in: list) == nil)
+        #expect(monitor.summary(forWorktree: "/git/api-login", in: list)?.state == .finished)
     }
 
     @Test func aWaitAHookShowedIsLeftToTheHooks() async throws {

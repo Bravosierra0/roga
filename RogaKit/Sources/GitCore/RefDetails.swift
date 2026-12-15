@@ -1,4 +1,4 @@
-/// What the refs panel lists about a repository: its branches, remotes, tags
+/// What the refs card lists about a repository: its branches, remotes, tags
 /// and stashes, with more about each than `RefList` has.
 public struct RefDetails: Sendable, Hashable {
     /// The full name of the branch `HEAD` points to in the worktree these

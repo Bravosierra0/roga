@@ -218,7 +218,7 @@ struct RepositoryModelTests {
         #expect(model.selectedRow == (try row(of: local, in: model)))
     }
 
-    @Test func checksOutARefsPanelRowByItsName() async throws {
+    @Test func checksOutARefsCardRowByItsName() async throws {
         let (model, repository) = try await modelOfACopy()
         try await runGit("branch", "--no-track", "local", "main~1", in: repository)
         await model.load()
@@ -235,7 +235,7 @@ struct RepositoryModelTests {
         #expect(model.checkoutFailure == nil)
     }
 
-    @Test func namesTheBranchOfARefsPanelRowWhenItsCheckoutFails() async throws {
+    @Test func namesTheBranchOfARefsCardRowWhenItsCheckoutFails() async throws {
         let (model, repository) = try await modelOfACopy()
         try await runGit("switch", "--quiet", "--create", "changed", in: repository)
         try write("Changed\n", to: "README.md", in: repository)
@@ -251,7 +251,7 @@ struct RepositoryModelTests {
         #expect(model.headDescription == "main")
     }
 
-    @Test func goesToTheCommitOfARefsPanelRowForARemotesCopyOfTheCurrentBranch() async throws {
+    @Test func goesToTheCommitOfARefsCardRowForARemotesCopyOfTheCurrentBranch() async throws {
         let (model, repository) = try await modelOfACopy()
         try await runGit("reset", "--quiet", "--hard", "main~1", in: repository)
         await model.load()
@@ -264,7 +264,7 @@ struct RepositoryModelTests {
         #expect(try await runGit("rev-parse", "main", in: repository) == upstream)
     }
 
-    @Test func showsTheWorktreeThatHasARefsPanelRowsBranch() async throws {
+    @Test func showsTheWorktreeThatHasARefsCardRowsBranch() async throws {
         let (model, repository) = try await modelOfACopy()
         let other = try makeTemporaryFolder() + "/other"
         try await runGit("worktree", "add", "--quiet", "-b", "elsewhere", other, in: repository)
@@ -352,6 +352,58 @@ struct RepositoryModelTests {
     func shownLines(_ model: RepositoryModel) -> [String]? {
         guard case .patch(let document) = model.selectedFile.shown?.content else { return nil }
         return document.storage.string.split(separator: "\n").map(String.init)
+    }
+
+    // MARK: Opening
+
+    /// A worktree the window shows for the first time opens on its changes,
+    /// once history has loaded.
+    @Test func opensOnItsChanges() async throws {
+        let (model, repository) = try await modelOfACopy()
+        try write("new\n", to: "new.txt", in: repository)
+        await model.appear()
+        #expect(model.history?.isComplete == true)
+        #expect(model.selectedRows == [0])
+        #expect(model.selectedChanges.isSelected)
+        await model.selectedChanges.loading?.value
+        #expect(model.selectedFile.file?.path == "new.txt")
+    }
+
+    /// With nothing uncommitted, it opens on the commit `HEAD` is on.
+    @Test func aCleanWorktreeOpensOnItsCommit() async throws {
+        let (model, repository) = try await modelOfACopy()
+        let head = try #require(try await model.session.refs(in: repository).head)
+        await model.appear()
+        #expect(!model.selectedChanges.isSelected)
+        #expect(model.selectedCommit.id == head)
+        #expect(model.selectedRow.flatMap(model.commit(atRow:)) == head)
+    }
+
+    /// A commit someone asked for before history had loaded stays selected.
+    @Test func aCommitSelectedFirstStays() async throws {
+        let (model, repository) = try await modelOfACopy()
+        try write("new\n", to: "new.txt", in: repository)
+        let head = try #require(try await model.session.refs(in: repository).head)
+        model.select(commit: head)
+        await model.appear()
+        #expect(!model.selectedChanges.isSelected)
+        #expect(model.selectedCommit.id == head)
+        #expect(model.selectedRow.flatMap(model.commit(atRow:)) == head)
+    }
+
+    /// It only opens on its changes once: loading history again later leaves
+    /// the selection alone.
+    @Test func opensOnItsChangesOnce() async throws {
+        let (model, repository) = try await modelOfACopy()
+        await model.appear()
+        model.selectRow(0)
+        let commit = model.selectedCommit.id
+        try write("new\n", to: "new.txt", in: repository)
+        model.reload()
+        await model.appear()
+        #expect(model.hasWorkingTreeRow)
+        #expect(!model.selectedChanges.isSelected)
+        #expect(model.selectedCommit.id == commit)
     }
 
     // MARK: Changes on disk
@@ -522,7 +574,7 @@ struct RepositoryModelTests {
 
         let row = model.rowContent(0)
         #expect(row.isWorkingTree)
-        #expect(row.subject == "2 uncommitted files")
+        #expect(row.subject == "2 changed files")
         #expect(row.shortID.isEmpty)
         let lanes = try #require(row.lanes)
         #expect(lanes.lines.count == 1)
@@ -548,7 +600,7 @@ struct RepositoryModelTests {
         let (model, repository) = try await modelOfACopy()
         try write("new\n", to: "new.txt", in: repository)
         await model.appear()
-        #expect(model.rowContent(0).subject == "1 uncommitted file")
+        #expect(model.rowContent(0).subject == "1 changed file")
     }
 
     @Test func selectingTheRowShowsItsFiles() async throws {
@@ -623,7 +675,7 @@ struct RepositoryModelTests {
         #expect(model.hasWorkingTreeRow)
         #expect(model.statusFailure?.contains("index file smaller than expected") == true)
         let row = model.rowContent(0)
-        #expect(row.subject == "Can't list uncommitted files")
+        #expect(row.subject == "Can't list changed files")
         #expect(row.isWorkingTree)
         #expect(row.isWarning)
 
@@ -1228,7 +1280,7 @@ struct RowBadgeTests {
     }
 
     /// Another remote's branch of a branch's name joins its badge wherever
-    /// the upstream is, as it's on the branch's row in the refs panel
+    /// the upstream is, as it's on the branch's row in the refs card
     /// (decision 135).
     @Test func anotherRemotesBranchJoinsABranchWhoseUpstreamIsElsewhere() {
         let badges = RepositoryModel.badges(
@@ -1282,7 +1334,7 @@ struct RowBadgeTests {
     }
 
     /// The remotes' branches of one name that no branch's badge takes share a
-    /// badge, as they share a row in the refs panel (decision 135).
+    /// badge, as they share a row in the refs card (decision 135).
     @Test func theRemotesBranchesOfOneNameShareABadgeOfTheirOwn() {
         let onlyOnRemotes = RepositoryModel.badges(for: [
             ref("refs/remotes/backup/release/2.2"),

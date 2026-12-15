@@ -11,7 +11,7 @@ import ThemeUI
 struct CommandBlock: View {
     let lines: [TerminalLine]
     /// Whether it's the smaller block along the bottom of a popover, such as
-    /// Generate's, which the Settings boards draw in a smaller font with less
+    /// Describe's, which the Settings boards draw in a smaller font with less
     /// room around it. Dialogs and Settings use the full size.
     var isCompact = false
     /// A font size of its own, for a block in a column narrow enough that
@@ -22,7 +22,7 @@ struct CommandBlock: View {
     /// doesn't fit scrolls.
     var fixedHeight: CGFloat? = nil
     /// Other lines it may show in place of `lines`, whose room it keeps, hidden,
-    /// so that it's as tall as the longest of them. Generate's popover keeps
+    /// so that it's as tall as the longest of them. Describe's popover keeps
     /// every agent's command this way, so that it doesn't change size, and
     /// move its rows, when another agent is picked.
     var reserving: [[TerminalLine]] = []
@@ -33,7 +33,7 @@ struct CommandBlock: View {
     static let maximumHeight: CGFloat = 220
     /// The same for the compact block, which gets taller, because it's the
     /// only place a popover shows its command (decision 29). Codex's long
-    /// arguments wrap its command onto about ten lines in Generate's popover,
+    /// arguments wrap its command onto about ten lines in Describe's popover,
     /// and with overlay scrollers nothing would say that its end had
     /// scrolled out of sight.
     static let compactMaximumHeight: CGFloat = 320

@@ -63,7 +63,7 @@ final class GitFixModel {
         question?.setup
     }
 
-    /// Asks the agent Generate runs about what git said.
+    /// Asks the agent Describe runs about what git said.
     func start(command: [String], said: String, with setup: GenerationSetup) {
         guard phase == nil else { return }
         ask(Question(setup: setup, command: command, said: said))

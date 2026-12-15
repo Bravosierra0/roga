@@ -65,13 +65,13 @@ nonisolated extension DiffFile {
 }
 
 nonisolated extension Submodule {
-    /// What names its row in the refs panel among the rows of refs, which a
+    /// What names its row in the refs card among the rows of refs, which a
     /// ref's name can't be, since none has a colon in it.
     var refsRow: String {
         "submodule:" + path
     }
 
-    /// The second line of its row in the refs panel: the short hash that's
+    /// The second line of its row in the refs card: the short hash that's
     /// checked out and where that stands against what the worktree records, as
     /// in `52e8a1b0 · 3 behind what's recorded` (decision 75). Until its own
     /// repository has been read, which follows the list, it's the hash alone.
@@ -99,7 +99,7 @@ nonisolated extension Submodule {
             default: parts.append("\(ahead.formatted()) new, \(behind.formatted()) behind what's recorded")
             }
         }
-        if let files = change.filesInside, files > 0 { parts.append(counted(files, "uncommitted file")) }
+        if let files = change.filesInside, files > 0 { parts.append(counted(files, "changed file")) }
         return parts.isEmpty ? "as recorded" : parts.joined(separator: ", ")
     }
 

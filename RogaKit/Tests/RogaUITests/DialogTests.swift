@@ -69,7 +69,7 @@ import Testing
         #expect(tokens.map(\.text) == [
             "claude", "-p", "--safe-mode", "--setting-sources", "user", "--model", "haiku", "--effort", "low", "--tools=",
             "--no-session-persistence", "--output-format", "json", "--system-prompt", "'You write git commit messages. Reply wit…'",
-            "--", "'Write the commit message for the staged…'",
+            "--", "'Write the commit message for the changes…'",
         ])
         #expect(tokens.map(\.kind) == [
             .command, .option, .option, .option, .value, .option, .value, .option, .value, .option,
@@ -80,7 +80,7 @@ import Testing
 
     @Test func copyingAProgramCopiesItWholeWithItsPath() {
         let command = claudeCommand
-        let lines: [TerminalLine] = [.comment("Staged diff supplied via standard input"), .program(command)]
+        let lines: [TerminalLine] = [.comment("Diff supplied via standard input"), .program(command)]
         let copied = CommandBlock.copied(lines)
         #expect(copied == command.description)
         #expect(copied.hasPrefix(NSHomeDirectory() + "/.local/bin/claude -p --safe-mode"))

@@ -6,7 +6,7 @@ public enum CodexConfiguration {
     /// The MCP servers that a `config.toml` sets up, by name, each once, in
     /// the order they first appear.
     ///
-    /// Generate turns each one off, because no flag of Codex turns them all
+    /// Describe turns each one off, because no flag of Codex turns them all
     /// off, and a server runs outside Codex's read-only sandbox, so a tool of
     /// its that asks for no approval could do something on instructions
     /// written into a diff. Starting them also costs time on every run.

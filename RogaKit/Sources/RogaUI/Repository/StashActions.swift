@@ -78,7 +78,7 @@ extension RepositoryModel {
         }
     }
 
-    /// Shows a stash that was just made, before the refs panel has read it again.
+    /// Shows a stash that was just made, before the refs card has read it again.
     private func showNewStash(_ commit: ObjectID) async {
         let subject = (try? await session.commits([commit]))?.first??.subject ?? ""
         select(stash: StashDetails(position: 0, commit: commit, date: Int64(Date().timeIntervalSince1970), message: subject))
@@ -88,7 +88,7 @@ extension RepositoryModel {
     /// uncommitted changes, or else the commit `HEAD` is on.
     private func leaveDeletedStash() {
         if hasWorkingTreeRow {
-            selectRow(0)
+            selectWorkingTreeRow()
         } else if let head = history?.refs.head {
             select(commit: head)
         }

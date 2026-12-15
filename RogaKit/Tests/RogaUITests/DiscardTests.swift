@@ -483,9 +483,13 @@ struct DiscardTests {
     @Test func everythingWorksFromTheRowWithoutItsFilesLoaded() async throws {
         let work = try await worktree()
         try work.write("changed\n", to: "b.txt")
+        // A commit picked before history has loaded keeps the window from
+        // opening on the changes.
+        work.model.select(commit: try #require(try await work.model.session.refs(in: work.path).head))
         await work.model.appear()
         await work.settled()
         #expect(!work.changes.isSelected)
+        #expect(work.changes.loaded == nil)
         #expect(work.model.hasWorkingTreeRow)
 
         work.changes.askToDiscardEverything()

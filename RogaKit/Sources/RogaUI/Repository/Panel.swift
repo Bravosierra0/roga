@@ -10,11 +10,9 @@ import ThemeUI
 enum Palette {
     static let surface = gray(light: 1.0, dark: 0.135)
     static let separator = gray(light: 0.885, dark: 0.225)
-    /// The band along the top of the window, under the worktrees' tabs and the
-    /// refs panel's commands. It's the gray of the Claude app's strip of tabs
-    /// in the light theme, close to the sidebar's, so that the white tab the
-    /// window shows stands out from it and the sidebar and the band frame the
-    /// window's content. In the dark it's as close to the sidebar's gray, which
+    /// The band along the top of the window. It's the gray of the Claude app's
+    /// strip of tabs in the light theme, close to the sidebar's, so that the
+    /// sidebar and the band frame the window's content. In the dark it's as close to the sidebar's gray, which
     /// is a step lighter than the content there.
     static let titleRow = gray(light: 0.96, dark: 0.155)
     /// Behind the sidebar, a shade darker than the panels in the light theme
@@ -147,7 +145,17 @@ struct Panel<Leading: View, Trailing: View, Content: View>: View {
 /// to resize them. The lower one keeps its height as the window changes size,
 /// unless that would make the upper one too short. It can also cover the upper
 /// one, or fold down to its header.
+///
+/// In a wide window the two are side by side instead, with the line between
+/// them dragging the upper one's width (decision 175). Both are the same views
+/// either way, so they keep what they show as the window changes size.
 struct PanelSplit<Upper: View, Lower: View>: View {
+    var arrangement = PanelArrangement.under
+    /// The upper panel's width beside the lower one, or 0 until someone has
+    /// dragged it.
+    @Binding var upperWidth: Double
+    /// The narrowest the lower panel gets beside the upper one.
+    var minimumLowerWidth = PanelArrangement.minimumReviewWidth
     /// The lower panel's height, or 0 until someone has dragged it, which leaves
     /// the upper panel `upperHeightUntilDragged`.
     @Binding var lowerHeight: Double
@@ -157,27 +165,38 @@ struct PanelSplit<Upper: View, Lower: View>: View {
     @ViewBuilder var lower: Lower
     /// The lower panel's height when the current drag started.
     @State private var heightAtStart: Double?
+    /// The upper panel's width when the current drag started.
+    @State private var widthAtStart: Double?
 
     var body: some View {
         GeometryReader { geometry in
+            let isBeside = arrangement == .beside
+            let width = PanelArrangement.historyWidth(upperWidth, in: geometry.size.width, review: minimumLowerWidth)
             let layout = PanelSplitLayout(
                 height: geometry.size.height,
                 lowerHeight: lowerHeight,
                 upperHeightUntilDragged: upperHeightUntilDragged,
                 size: lowerSize
             )
-            let isCovered = lowerSize == .maximized
+            let isCovered = lowerSize == .maximized && !isBeside
             // Both panels stay in place while one covers the other, with no
             // height, so that what they show, such as where history is
             // scrolled to and the diff's place, is still there when they come
             // back.
-            VStack(spacing: 0) {
+            let stack = isBeside ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            stack {
                 upper
-                    .frame(height: layout.upper)
+                    .frame(width: isBeside ? width : nil, height: isBeside ? nil : layout.upper)
                     .opacity(isCovered ? 0 : 1)
                     .allowsHitTesting(!isCovered)
                     .accessibilityHidden(isCovered)
-                PanelDivider(axis: .vertical) { moved in
+                PanelDivider(axis: isBeside ? .horizontal : .vertical) { moved in
+                    if isBeside {
+                        let start = widthAtStart ?? width
+                        widthAtStart = start
+                        upperWidth = PanelArrangement.historyWidth(max(start + moved, 1), in: geometry.size.width, review: minimumLowerWidth)
+                        return
+                    }
                     let start = heightAtStart ?? layout.lower
                     heightAtStart = start
                     let dragged = PanelSplitLayout.dragged(to: start - moved, in: geometry.size.height)
@@ -185,6 +204,7 @@ struct PanelSplit<Upper: View, Lower: View>: View {
                     if let height = dragged.height { lowerHeight = height }
                 } ended: {
                     heightAtStart = nil
+                    widthAtStart = nil
                 }
                 .frame(height: isCovered ? 0 : nil)
                 .opacity(isCovered ? 0 : 1)
@@ -192,7 +212,8 @@ struct PanelSplit<Upper: View, Lower: View>: View {
                 // A minimized panel keeps its header at the top, and what
                 // doesn't fit under it is cut off rather than pushing it up.
                 lower
-                    .frame(height: layout.lower, alignment: .top)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: isBeside ? nil : layout.lower, alignment: .top)
                     .clipped()
             }
         }
@@ -202,12 +223,21 @@ struct PanelSplit<Upper: View, Lower: View>: View {
 /// Two panels, side by side, with a thin line between them that drags to resize
 /// them. The leading one keeps its width as the window changes size, unless
 /// that would make the trailing one too narrow.
+///
+/// Beside history, the leading one goes over the trailing one instead, and
+/// the line between them drags its height (decision 175).
 struct PanelColumns<Leading: View, Trailing: View>: View {
+    var arrangement = PanelArrangement.under
     @Binding var leadingWidth: Double
+    /// The leading panel's height over the trailing one, or 0 until someone
+    /// has dragged it.
+    @Binding var leadingHeight: Double
     @ViewBuilder var leading: Leading
     @ViewBuilder var trailing: Trailing
     /// The leading panel's width when the current drag started.
     @State private var widthAtStart: Double?
+    /// The leading panel's height when the current drag started.
+    @State private var heightAtStart: Double?
 
     private static var minimumWidth: Double { 180 }
 
@@ -215,45 +245,53 @@ struct PanelColumns<Leading: View, Trailing: View>: View {
         GeometryReader { geometry in
             let widest = max(Self.minimumWidth, geometry.size.width - Self.minimumWidth - 1)
             let width = min(max(leadingWidth, Self.minimumWidth), widest)
-            HStack(spacing: 0) {
+            let isOver = arrangement == .beside
+            let height = PanelArrangement.filesHeight(leadingHeight, in: geometry.size.height)
+            let stack = isOver ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+            stack {
+                // What's wider than the column runs off its trailing edge, so
+                // that it doesn't move the other panel sideways.
                 leading
-                    .frame(width: width)
-                PanelDivider(axis: .horizontal) { moved in
+                    .frame(minWidth: isOver ? 0 : nil, maxWidth: isOver ? .infinity : nil, alignment: .leading)
+                    .frame(width: isOver ? nil : width, height: isOver ? height : nil)
+                PanelDivider(axis: isOver ? .vertical : .horizontal) { moved in
+                    if isOver {
+                        let start = heightAtStart ?? height
+                        heightAtStart = start
+                        leadingHeight = PanelArrangement.filesHeight(max(start + moved, 1), in: geometry.size.height)
+                        return
+                    }
                     let start = widthAtStart ?? width
                     widthAtStart = start
                     leadingWidth = min(max(start + moved, Self.minimumWidth), widest)
                 } ended: {
                     widthAtStart = nil
+                    heightAtStart = nil
                 }
                 trailing
-                    .frame(maxWidth: .infinity)
+                    .frame(minWidth: isOver ? 0 : nil, maxWidth: .infinity, maxHeight: .infinity, alignment: isOver ? .leading : .center)
             }
         }
     }
 }
 
-/// The main content, and a panel beside it that shows and hides, with a thin
+/// The main content, and a panel before it that shows and hides, with a thin
 /// line between them that drags to resize the panel. The panel gets narrower
 /// as the window does, to leave the main content its minimum, and goes back to
-/// its width when there's room. The refs panel is one on the trailing side,
-/// and the sidebar one on the leading side (decision 170).
+/// its width when there's room. The sidebar is one (decision 170).
+///
+/// The panel stays in the window while it's hidden, closed to no width, rather
+/// than going, so that what the sidebar is in the middle of, such as deleting a
+/// worktree and the dialog that says how it went, carries on, as it did in
+/// macOS's own split view. A hidden panel takes no clicks, keys or VoiceOver.
 struct SidePanelColumns<Main: View, Side: View>: View {
     let isShown: Bool
     @Binding var width: Double
     let minimumWidth: Double
     let maximumWidth: Double
     let minimumMainWidth: Double
-    /// Which side of the main content the panel is on.
-    var edge = HorizontalEdge.trailing
-    /// Whether the panel stays in the window while it's hidden, closed to no
-    /// width, rather than going. The sidebar does, so that what it's in the
-    /// middle of, such as deleting a worktree and the dialog that says how it
-    /// went, carries on, as it did in macOS's own split view. A hidden panel
-    /// takes no clicks, keys or VoiceOver.
-    var keepsHiddenPanel = false
     @ViewBuilder var main: Main
-    /// The panel, given how wide it is.
-    @ViewBuilder var side: (Double) -> Side
+    @ViewBuilder var side: Side
     /// The panel's width when the current drag started.
     @State private var widthAtStart: Double?
     /// The panel's width during a drag, which is saved once the drag ends. The
@@ -266,42 +304,32 @@ struct SidePanelColumns<Main: View, Side: View>: View {
             let widest = max(minimumWidth, min(maximumWidth, geometry.size.width - minimumMainWidth - 1))
             let shownWidth = min(max(draggedWidth ?? width, minimumWidth), widest)
             HStack(spacing: 0) {
-                if edge == .leading {
-                    panel(width: shownWidth)
-                    if isShown { divider(shownWidth: shownWidth, widest: widest) }
-                }
+                panel(width: shownWidth)
+                if isShown { divider(shownWidth: shownWidth, widest: widest) }
                 main
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if edge == .trailing {
-                    if isShown { divider(shownWidth: shownWidth, widest: widest) }
-                    panel(width: shownWidth)
-                }
             }
         }
     }
 
-    /// The panel, which is the same view whether it shows or not, so that one
-    /// kept while hidden keeps what it holds. Hidden, it has no width and
-    /// hangs off the window's edge, out of sight.
-    @ViewBuilder private func panel(width shownWidth: Double) -> some View {
-        if isShown || keepsHiddenPanel {
-            side(shownWidth)
-                .frame(width: shownWidth)
-                .frame(width: isShown ? shownWidth : 0, alignment: edge == .leading ? .trailing : .leading)
-                .opacity(isShown ? 1 : 0)
-                .allowsHitTesting(isShown)
-                .disabled(!isShown)
-                .accessibilityHidden(!isShown)
-        }
+    /// The panel, which is the same view whether it shows or not, so that it
+    /// keeps what it holds. Hidden, it has no width and hangs off the window's
+    /// edge, out of sight.
+    private func panel(width shownWidth: Double) -> some View {
+        side
+            .frame(width: shownWidth)
+            .frame(width: isShown ? shownWidth : 0, alignment: .trailing)
+            .opacity(isShown ? 1 : 0)
+            .allowsHitTesting(isShown)
+            .disabled(!isShown)
+            .accessibilityHidden(!isShown)
     }
 
     private func divider(shownWidth: Double, widest: Double) -> some View {
         PanelDivider(axis: .horizontal) { moved in
             let start = widthAtStart ?? shownWidth
             widthAtStart = start
-            // A panel on the trailing side gets wider as the line moves left.
-            let dragged = edge == .leading ? start + moved : start - moved
-            draggedWidth = min(max(dragged, minimumWidth), widest)
+            draggedWidth = min(max(start + moved, minimumWidth), widest)
         } ended: {
             widthAtStart = nil
             if let draggedWidth { width = draggedWidth }
@@ -503,7 +531,7 @@ struct Chevron: View {
 }
 
 /// Words or an icon on a heading in a list, the lists of uncommitted files' or
-/// the refs panel's sections', with nothing around them until the pointer is
+/// the refs card's sections', with nothing around them until the pointer is
 /// over them, when they get a rounded gray fill. That way the buttons weigh no
 /// more than the heading's title, in words or as icons.
 struct HeadingButtonStyle: ButtonStyle {

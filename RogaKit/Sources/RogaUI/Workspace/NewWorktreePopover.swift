@@ -21,7 +21,7 @@ struct NewWorktreePopover: View {
         var names: () async -> [String]?
         /// The revision jj is given, or nil for where jj's setting says.
         var revision: String? = nil
-        /// How many uncommitted files stay in the git worktree it starts
+        /// How many changed files stay in the git worktree it starts
         /// from (decision 147).
         var filesLeftBehind = 0
     }
@@ -67,8 +67,8 @@ struct NewWorktreePopover: View {
     static func filesLeftBehindNote(_ count: Int) -> String? {
         switch count {
         case ...0: nil
-        case 1: "1 uncommitted file stays in this worktree."
-        default: "\(count.formatted()) uncommitted files stay in this worktree."
+        case 1: "1 changed file stays in this worktree."
+        default: "\(count.formatted()) changed files stay in this worktree."
         }
     }
 

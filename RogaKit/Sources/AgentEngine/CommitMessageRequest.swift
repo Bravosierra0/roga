@@ -84,14 +84,15 @@ public struct CommitMessageInput: Sendable, Hashable {
 
     /// What an agent reads the files and the patch as.
     public enum Kind: Sendable, Hashable {
-        /// What's staged for the next git commit.
-        case staged
+        /// What the next git commit takes: what's staged, or every change when
+        /// nothing is (decision 186).
+        case commit
         /// A jj change, which has no staging area, read from its parent
         /// (decision 157).
         case jjChange
     }
 
-    public init(files: [File], patch: String, isCut: Bool = false, kind: Kind = .staged) {
+    public init(files: [File], patch: String, isCut: Bool = false, kind: Kind = .commit) {
         self.files = files
         self.patch = patch
         self.isCut = isCut

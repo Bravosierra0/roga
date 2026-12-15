@@ -1,4 +1,5 @@
 import AppKit
+import CommitGraph
 import DiffUI
 import Foundation
 import GitCore
@@ -45,9 +46,9 @@ struct JJWorkspaceTests {
         let row = { (description: String) in rows[ObjectID(hex: repository.commits[description]!)] }
 
         // Change IDs where the hashes were, stressed for the changes jj log shows.
-        let agentWork = try #require(row("agent work"))
-        #expect(agentWork.shortID == String(try await changeID("agent work", in: repository).prefix(8)))
-        #expect(agentWork.shortIDStress > 0)
+        let sideIdea = try #require(row("side idea"))
+        #expect(sideIdea.shortID == String(try await changeID("side idea", in: repository).prefix(8)))
+        #expect(sideIdea.shortIDStress > 0)
         #expect(try #require(row("base")).shortID == String(try await changeID("base", in: repository).prefix(8)))
         // Every change ID's prefix is stressed, whether jj log shows the
         // change by default or not, and what jj won't rewrite is a diamond,
@@ -57,7 +58,7 @@ struct JJWorkspaceTests {
         }
         #expect(row("base")?.isImmutable == true)
         #expect(row("left")?.isImmutable == false)
-        #expect(row("agent work")?.isImmutable == false)
+        #expect(sideIdea.isImmutable == false)
         #expect(rows[nil]?.isImmutable == false)
 
         #expect(row("above right")?.isConflicted == true)
@@ -65,9 +66,6 @@ struct JJWorkspaceTests {
         #expect(row("left")?.isConflicted == false)
         #expect(row("base")?.isConflicted == false)
 
-        // The other workspace's badge is on its working copy, outlined.
-        #expect(agentWork.badges.map(\.title) == ["agent@"])
-        #expect(agentWork.badges.first?.kind == .workspace)
         // HEAD is always detached in jj, so it has no badge, and this
         // workspace's badge says where you are instead.
         let all = rows.values.flatMap(\.badges)
@@ -79,6 +77,50 @@ struct JJWorkspaceTests {
         let current = try #require(rows.first { $0.value.badges.contains { $0.kind == .currentWorkspace } })
         #expect(current.key == nil)
         #expect(current.value.isCurrent)
+    }
+
+    /// Each workspace's working copy has a row of its own before the first
+    /// change, rather than a commit's, even when it changes nothing (decision
+    /// 176).
+    @Test func everyWorkspacesWorkingCopyHasARowOfItsOwn() async throws {
+        let repository = try await JJRepository.make()
+        let model = try await model(in: repository.main)
+        let agentWork = try #require(ObjectID(hex: repository.commits["agent work"]!))
+        #expect(rows(model)[agentWork] == nil)
+        #expect(!rows(model).values.contains { $0.badges.contains { $0.title == "agent@" } })
+
+        let worktrees = try await model.session.worktrees()
+        model.show(liveWorktrees: worktrees.map { LiveWorktree(facts: WorktreeFacts(worktree: $0)) })
+        #expect(model.topRows == worktrees.map { .worktree($0.path) })
+        let agent = model.rowContent(1)
+        #expect(agent.subject == "agent work")
+        #expect(agent.body == "· no changes")
+        // The other workspace's badge is outlined, and only this one's dot has
+        // the ring.
+        #expect(agent.badges.map(\.title) == ["agent@"])
+        #expect(agent.badges.map(\.kind) == [.workspace])
+        #expect(!agent.isCurrent)
+        #expect(agent.dot == .hollow)
+        #expect(model.rowContent(0).isCurrent)
+        // It's on base, as main is.
+        let base = try #require(ObjectID(hex: repository.commits["base"]!))
+        #expect(model.history?.refs.detachedHeads.values.contains(base) == true)
+        #expect(agent.lanes?.lines.isEmpty == false)
+    }
+
+    /// A clone that jj has just been set up in is still on git's branch until
+    /// jj moves its working copy.
+    @Test func theMainWorkspacesChangeHasNoCommitsRowWhileGitIsOnABranchThere() async throws {
+        let repository = try await JJRepository.make()
+        let git = try await TestGit.make()
+        try await git.run(GitCommand("symbolic-ref", "HEAD", "refs/heads/main", in: repository.main))
+        let main = try await model(in: repository.main)
+        let agent = try await model(in: repository.agent)
+        #expect(agent.history?.refs.worktrees.count == 2)
+        #expect(agent.history?.refs.detachedHeads.count == 1)
+        #expect(!rows(agent).values.contains { $0.badges.contains { $0.title == "default@" } })
+        // So the graph stays still as the window goes between them.
+        #expect(Set(rows(agent).keys) == Set(rows(main).keys))
     }
 
     @Test func aChangeWithNoDescriptionSaysSo() async throws {

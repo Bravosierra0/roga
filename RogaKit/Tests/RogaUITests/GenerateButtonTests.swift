@@ -45,26 +45,27 @@ struct GenerateButtonTests {
     @Test func showsTheWordWhileTheBoxIsEmpty() {
         let state = GenerateButtonState(agent: .claude, hasText: false, isWriting: false, readiness: .ready)
         #expect(state == .shown(agent: .claude, rewrites: false, readiness: .ready))
-        #expect(GenerateButton<EmptyView>.help(agent: .claude, rewrites: false, readiness: .ready) == "Generate a commit message with Claude Code (⌥\u{2009}⌘\u{2009}L)")
+        #expect(GenerateButton<EmptyView>.help(agent: .claude, rewrites: false, readiness: .ready) == "Describe the changes with Claude Code (⌥\u{2009}⌘\u{2009}L)")
     }
 
     /// The agent's icon says which agent a click runs, in place of its name
     /// (decision 161), and a custom agent, which has no icon, is named.
     @Test func theIconSaysWhichAgentAClickRuns() {
-        #expect(GenerateButton<EmptyView>.title(agent: .claude).shown == "[claude] Generate")
-        #expect(GenerateButton<EmptyView>.title(agent: .claude).spoken == "Generate with Claude")
-        #expect(GenerateButton<EmptyView>.title(agent: .codex).shown == "[codex] Generate")
+        #expect(GenerateButton<EmptyView>.title(agent: .claude).shown == "[claude] Describe")
+        #expect(GenerateButton<EmptyView>.title(agent: .claude).spoken == "Describe with Claude")
+        #expect(GenerateButton<EmptyView>.title(agent: .codex).shown == "[codex] Describe")
         #expect(GenerateButton<EmptyView>.rewriteTitle == "Rewrite")
         #expect(GenerateButton<EmptyView>.title(agent: .codex, rewrites: true, isCompact: false).shown == "[codex] Rewrite")
-        // Short of room, the words stand alone.
-        #expect(GenerateButton<EmptyView>.title(agent: .codex, rewrites: true, isCompact: true).shown == "Rewrite")
-        #expect(GenerateButton<EmptyView>.title(agent: .claude, rewrites: false, isCompact: true).shown == "Generate")
+        // Short of room, the icon stands alone.
+        #expect(GenerateButton<EmptyView>.title(agent: .codex, rewrites: true, isCompact: true) == AgentWords(icon: .codex, words: "", spoken: "Rewrite"))
+        #expect(GenerateButton<EmptyView>.title(agent: .claude, rewrites: false, isCompact: true) == AgentWords(icon: .claude, words: "", spoken: "Describe with Claude"))
         let ollama = NamedAgent(id: .custom(UUID()), name: "Ollama", shortName: "Ollama")
-        #expect(GenerateButton<EmptyView>.title(agent: ollama).shown == "Generate with Ollama")
+        #expect(GenerateButton<EmptyView>.title(agent: ollama).shown == "Describe with Ollama")
         #expect(GenerateButton<EmptyView>.title(agent: ollama, rewrites: true, isCompact: false).shown == "Rewrite")
+        #expect(GenerateButton<EmptyView>.title(agent: ollama, rewrites: false, isCompact: true).shown == "Describe")
         #expect(GenerateButton<EmptyView>.title(agent: ollama, rewrites: false, isCompact: false, describes: true).shown == "Describe with Ollama")
         // The icon takes less room than the name did.
-        #expect(GenerateButton<EmptyView>.width(agent: .claude, rewrites: false, isCompact: false) < RowWords.width("Generate with Claude", size: 12) + 34)
+        #expect(GenerateButton<EmptyView>.width(agent: .claude, rewrites: false, isCompact: false) < RowWords.width("Describe with Claude", size: 12) + 34)
     }
 
     @Test func showsTheIconAloneToRewriteYourWords() {
@@ -73,10 +74,16 @@ struct GenerateButtonTests {
         #expect(GenerateButton<EmptyView>.help(agent: .codex, rewrites: true, readiness: .ready) == "Rewrite the commit message with Codex using the current draft (⌥\u{2009}⌘\u{2009}L)")
     }
 
-    @Test func saysToStageFilesWhenNothingIsStaged() {
+    @Test func saysToEditFilesWhenNothingHasChanged() {
+        #expect(GenerateButton<EmptyView>.help(agent: .claude, rewrites: false, readiness: .nothingChanged) == "Edit files to describe the changes")
+    }
+
+    /// Partway through a merge, say, where Commit doesn't stage everything
+    /// first (decision 186).
+    @Test func saysToStageFilesWhereCommitWouldnt() {
         let state = GenerateButtonState(agent: .claude, hasText: false, isWriting: false, readiness: .nothingStaged)
         #expect(state == .shown(agent: .claude, rewrites: false, readiness: .nothingStaged))
-        #expect(GenerateButton<EmptyView>.help(agent: .claude, rewrites: false, readiness: .nothingStaged) == "Stage changes to generate a commit message")
+        #expect(GenerateButton<EmptyView>.help(agent: .claude, rewrites: false, readiness: .nothingStaged) == "Stage changes to describe them")
     }
 
     /// In a jj workspace it describes the working copy, whatever's in the
@@ -86,7 +93,7 @@ struct GenerateButtonTests {
         let state = GenerateButtonState(agent: .claude, hasText: true, isWriting: false, readiness: .ready, describes: true)
         #expect(state == .shown(agent: .claude, rewrites: false, readiness: .ready, describes: true))
         #expect(GenerateButton<EmptyView>.title(agent: .claude, rewrites: false, isCompact: false, describes: true).shown == "[claude] Describe")
-        #expect(GenerateButton<EmptyView>.title(agent: .claude, rewrites: false, isCompact: true, describes: true).shown == "Describe")
+        #expect(GenerateButton<EmptyView>.title(agent: .claude, rewrites: false, isCompact: true, describes: true) == AgentWords(icon: .claude, words: "", spoken: "Describe with Claude"))
         #expect(GenerateButton<EmptyView>.help(agent: .claude, rewrites: false, readiness: .ready, describes: true) == "Describe the working copy with Claude Code (⌥\u{2009}⌘\u{2009}L)")
         #expect(GenerateButton<EmptyView>.help(agent: .claude, rewrites: false, readiness: .nothingChanged, describes: true) == "Edit files to describe the working copy")
         #expect(AgentJob.describe(hasDraft: false).input(isCustom: false) == "Working copy's diff supplied via standard input")
@@ -95,9 +102,9 @@ struct GenerateButtonTests {
     /// Grayed out, it doesn't offer a shortcut that can't run, and during a
     /// rebase it says why.
     @Test func saysWhyItWaits() {
-        #expect(GenerateButton<EmptyView>.help(agent: .claude, rewrites: false, readiness: .busy) == "Generate a commit message with Claude Code")
+        #expect(GenerateButton<EmptyView>.help(agent: .claude, rewrites: false, readiness: .busy) == "Describe the changes with Claude Code")
         #expect(GenerateButton<EmptyView>.help(agent: .codex, rewrites: true, readiness: .busy) == "Rewrite the commit message with Codex using the current draft")
-        #expect(GenerateButton<EmptyView>.help(agent: .claude, rewrites: true, readiness: .rebasing) == "Finish the rebase to generate a commit message")
+        #expect(GenerateButton<EmptyView>.help(agent: .claude, rewrites: true, readiness: .rebasing) == "Finish the rebase to describe changes")
     }
 
     @Test func isHiddenWithoutAnAgentOrWhileWriting() {
@@ -165,7 +172,7 @@ struct GenerateButtonTests {
         let setup = try #require(provider.generation(with: provider.defaultAgent))
         #expect(setup.id == .known(.codex))
         let lines = setup.terminal(worktree: "/tmp/work", hasDraft: false)
-        #expect(lines.first == .comment("Staged diff supplied via standard input"))
+        #expect(lines.first == .comment("Diff supplied via standard input"))
         guard case .program(let command, _)? = lines.last else {
             Issue.record("Expected the command")
             return
@@ -261,9 +268,9 @@ struct GenerateButtonTests {
     /// two jobs run the same agent (decision 89).
     @Test func saysWhichJobsUseTheSameAgent() {
         #expect(AgentJob.generate(hasDraft: false).sharedNote == "Selection saved automatically. Resolve and Fix use the same agent.")
-        #expect(AgentJob.resolve.sharedNote == "Selection saved automatically. Generate and Fix use the same agent.")
-        #expect(AgentJob.fix.sharedNote == "Selection saved automatically. Generate and Resolve use the same agent.")
-        #expect(AgentJob.generate(hasDraft: true).input(isCustom: true) == "Instructions and staged diff supplied via standard input")
+        #expect(AgentJob.resolve.sharedNote == "Selection saved automatically. Describe and Fix use the same agent.")
+        #expect(AgentJob.fix.sharedNote == "Selection saved automatically. Describe and Resolve use the same agent.")
+        #expect(AgentJob.generate(hasDraft: true).input(isCustom: true) == "Instructions and diff supplied via standard input")
         #expect(AgentJob.resolve.input(isCustom: true) == "Instructions and conflicts supplied via standard input")
         #expect(AgentJob.fix.input(isCustom: false) == "Git output and diagnostics supplied via standard input")
     }
@@ -462,7 +469,7 @@ struct GenerateButtonTests {
         #expect(setup.named == NamedAgent(id: .custom(ollama.id), name: "Ollama", shortName: "Ollama"))
         #expect(setup.label == "Ollama")
         let lines = setup.terminal(worktree: "/tmp/work", hasDraft: false)
-        #expect(lines.first == .comment("Instructions and staged diff supplied via standard input"))
+        #expect(lines.first == .comment("Instructions and diff supplied via standard input"))
         guard case .program(let command, let showsPath)? = lines.last else {
             Issue.record("Expected the command")
             return

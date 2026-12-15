@@ -35,7 +35,7 @@ public enum HookHelper {
     enum Outcome: Hashable {
         /// The arguments weren't a hook's, or nothing named the event.
         case ignored
-        /// Roga's own Generate run started the agent.
+        /// Roga's own Describe run started the agent.
         case generating
         /// Roga isn't listening.
         case noSocket
@@ -61,7 +61,7 @@ public enum HookHelper {
         parent: pid_t = getppid(),
         now: Date = Date()
     ) -> Outcome {
-        // Roga's own Generate runs set this, so they never show up in the
+        // Roga's own Describe runs set this, so they never show up in the
         // sidebar as an agent at work.
         if environment["ROGA_GENERATING"] == "1" {
             return .generating

@@ -103,10 +103,10 @@ struct MinimizedPanelHeadersTests {
     @Test func bothHeadersShowAtTheBottomWhenOnePanelCantShrink() async throws {
         let positions = Positions()
         let height = 300.0
-        let view = PanelSplit(lowerHeight: .constant(200), lowerSize: .constant(.minimized)) {
+        let view = PanelSplit(upperWidth: .constant(0), lowerHeight: .constant(200), lowerSize: .constant(.minimized)) {
             Color.clear
         } lower: {
-            PanelColumns(leadingWidth: .constant(200)) {
+            PanelColumns(leadingWidth: .constant(200), leadingHeight: .constant(0)) {
                 Panel {
                     title("Commit") { positions.leading = $0 }
                 } trailing: {

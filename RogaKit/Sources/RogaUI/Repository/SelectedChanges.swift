@@ -219,6 +219,18 @@ final class SelectedChanges {
         toggle(in: group) { [fileList] changes in fileList.matching(changes[group], in: group) }
     }
 
+    /// Stages every file that isn't, untracked ones too, or takes every
+    /// staged one back out, whatever a filter hides, since the message box's
+    /// count is of all of them (decision 180).
+    func stageEverything() {
+        toggle(in: .unstaged) { $0.unstaged }
+        toggle(in: .untracked) { $0.untracked }
+    }
+
+    func unstageEverything() {
+        toggle(in: .staged) { $0.staged }
+    }
+
     /// Stages or takes back out every file under a folder of a group.
     func toggleFolder(_ path: String, in group: WorktreeChanges.Group) {
         toggle(in: group) { changes in changes[group].filter { $0.path.hasPrefix(path + "/") } }
@@ -341,7 +353,7 @@ final class SelectedChanges {
         }
 
         var agent: NamedAgent
-        /// The agent and its model, as Generate names them.
+        /// The agent and its model, as Describe names them.
         var label: String
         /// How many conflicts it was asked about.
         var asked: Int
@@ -371,10 +383,10 @@ final class SelectedChanges {
         agentWork.values.first(where: \.isWorking)?.agent.name
     }
 
-    /// Asks the agent Generate runs to resolve the selected file's conflicts that
+    /// Asks the agent Describe runs to resolve the selected file's conflicts that
     /// are left, and writes what it sends back in their place, for someone to
     /// read over. It's the default agent from Settings › Agents (decision 89),
-    /// and it runs as Generate does (decision 41).
+    /// and it runs as Describe does (decision 41).
     func askAgent(_ setup: GenerationSetup?) {
         guard let setup, canAskAgentAboutConflicts, let file = selectedFile.file, selectedFile.group == .conflicted, agentRuns[file.path] == nil,
               let sides = selectedFile.shown?.conflicts?.sides, let progress = conflicts.progress(of: file.path), progress.left > 0

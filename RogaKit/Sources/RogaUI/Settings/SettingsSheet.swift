@@ -105,9 +105,9 @@ enum SettingsGroup: CaseIterable {
         case .identity:
             "Used by all repositories unless overridden. Saved in ~/.gitconfig."
         case .agents:
-            "Generate, Resolve and Fix use the default agent with tools turned off. Their input is sent to the agent's provider."
+            "Describe, Resolve and Fix use the default agent with tools turned off. Their input is sent to the agent's provider."
         case .generate:
-            "How Generate writes a commit message with the default agent."
+            "How Describe writes a commit message with the default agent."
         case .agentStatus:
             "Shows what Claude Code, Codex and OpenCode are doing as marks in the sidebar, reported through their hooks or OpenCode's server."
         default:
@@ -264,11 +264,11 @@ enum SettingsItem: CaseIterable {
         case .fileLayout:
             "How the commit and changes panels list files. Also in the View menu."
         case .refsSort:
-            "How the refs panel orders branches. Also in its sort menu and the View menu."
+            "How the branch list is sorted. Also in its More menu and the View menu."
         case .foldsDescriptions:
             "Show only a commit's subject until you click to expand its description."
         case .defaultAgent:
-            "Generate, Resolve and Fix run this agent."
+            "Describe, Resolve and Fix run this agent."
         case .instructions:
             "How the agent should write the message, sent with every request."
         case .checksForUpdates:
@@ -336,9 +336,9 @@ enum SettingsItem: CaseIterable {
         case .fetchesByItself: ["Fetching", "remote"]
         case .keepsCommitGraphCurrent: ["Large repositories", "performance"]
         case .instructions: ["Restore Defaults", "prompt", "commit message"]
-        case .usesAgents: ["Claude Code", "Codex", "Generate", "Resolve", "Fix", "Turn off", "sidebar"]
+        case .usesAgents: ["Claude Code", "Codex", "Describe", "Generate", "Resolve", "Fix", "Turn off", "sidebar"]
         case .agentList: ["Rescan", "executable", "program", "PATH", "model", "effort", "Run Test", "Add Custom Agent", "command", "Ollama", "local model"]
-        case .defaultAgent: ["Claude Code", "Codex", "Generate", "Resolve", "Fix", "conflicts", "commit message"]
+        case .defaultAgent: ["Claude Code", "Codex", "Describe", "Generate", "Resolve", "Fix", "conflicts", "commit message"]
         case .hooks: ["Install", "Remove", "roga-hooks", "plugin", "Claude Code", "Codex", "Agent status", "sidebar"]
         case .marksLegend: ["Working", "Finished", "Waiting", "approval", "response", "sidebar"]
         default: []
@@ -391,7 +391,7 @@ struct SettingsSheet: View {
     @AppStorage(UserDefaults.animatesHouseKey) private var animatesHouse = true
     @AppStorage(UserDefaults.houseAnimationSpeedKey) private var speed = 1.0
     @AppStorage(FileListSettings.layout) private var fileLayout = FileLayout.list
-    @AppStorage(RefsPanelSettings.sort) private var refsSort = RefsModel.Sort.name
+    @AppStorage(RefsCardSettings.sort) private var refsSort = RefsModel.Sort.name
     @AppStorage(CommitPanelSettings.collapsesBody) private var collapsesBody = false
     @AppStorage(UserDefaults.fetchesByItselfKey) private var fetchesByItself = true
     @AppStorage(UserDefaults.keepsCommitGraphCurrentKey) private var keepsCommitGraphCurrent = true

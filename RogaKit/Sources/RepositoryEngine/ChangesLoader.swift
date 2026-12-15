@@ -55,13 +55,14 @@ enum ChangesLoader {
     }
 
     /// Lists the worktree's uncommitted files with their line counts, except
-    /// for untracked files and conflicts, which aren't counted.
+    /// for conflicts, which aren't counted.
     @concurrent
     static func changes(in directory: String, format: ObjectFormat, git: Git) async throws -> WorktreeChanges {
         var changes = try await status(in: directory, git: git)
         let base = (changes.head ?? format.emptyTree).hex
         let hasStaged = !changes.staged.isEmpty
         let hasUnstaged = !changes.unstaged.isEmpty
+        let newFiles = changes.untracked
         async let staged = lineCounts(
             ["diff-index", "--cached", "-r", "-M"] + NumstatParser.arguments + [base],
             isNeeded: hasStaged, in: directory, git: git
@@ -70,8 +71,10 @@ enum ChangesLoader {
             ["diff-files", "-r"] + NumstatParser.arguments,
             isNeeded: hasUnstaged, in: directory, git: git
         )
+        async let untracked = UntrackedLines.counted(newFiles, in: directory)
         changes.staged = add(try await staged, to: changes.staged)
         changes.unstaged = add(try await unstaged, to: changes.unstaged)
+        changes.untracked = await untracked
         return changes
     }
 

@@ -8,8 +8,6 @@ public enum ResetMode: String, Sendable, Hashable, CaseIterable {
     case keep
     /// `--soft`, which leaves the files and the index alone.
     case soft
-    /// `--mixed`, which leaves the files alone and empties the index.
-    case mixed
     /// `--hard`, which makes the files and the index match the commit.
     case hard
 }
@@ -36,6 +34,34 @@ public struct CommitSwitch: Sendable, Hashable {
         }
     }
 
+    /// What going back along the branch takes off it, which a reset's dialog
+    /// says (decision 185).
+    public struct TakenOff: Sendable, Hashable {
+        /// What still has every one of the commits afterward.
+        public enum Holder: Sendable, Hashable {
+            /// The remote the branch's upstream is on, by its name.
+            case remote(String)
+            /// Remotes' branches between them, such as one the branch was merged
+            /// into.
+            case remotes
+        }
+
+        /// How many commits come off the branch.
+        public var commits: Int
+        /// How many files differ between the commit and the branch's tip, or 0
+        /// when git can't say, as with a damaged index.
+        public var files: Int
+        /// The remote that still has the commits, as of the last fetch or push, or
+        /// nil when some of them aren't on any.
+        public var holder: Holder?
+
+        public init(commits: Int, files: Int, holder: Holder? = nil) {
+            self.commits = commits
+            self.files = files
+            self.holder = holder
+        }
+    }
+
     public var commit: ObjectID
     public var way: Way
     /// Where `HEAD` was when this was worked out, or nil when it had no commit.
@@ -48,6 +74,8 @@ public struct CommitSwitch: Sendable, Hashable {
     /// Whether the branch itself leads to the commit, which makes everything since
     /// then the branch's own. An upstream can lead there without the branch doing so.
     public var goesBack: Bool
+    /// What going back takes off the branch, for a reset someone asked for by name.
+    public var takenOff: TakenOff?
     /// How far a reset goes. Going to a commit by double-clicking it is always `.keep`.
     public private(set) var mode = ResetMode.keep
 
@@ -123,7 +151,35 @@ public struct CommitSwitch: Sendable, Hashable {
             in: worktree,
             git: git
         )
-        return CommitSwitch(commit: commit, way: way, head: refs.head, lostCount: lost.count, lost: lost.newest, goesBack: goesBack)
+        var found = CommitSwitch(commit: commit, way: way, head: refs.head, lostCount: lost.count, lost: lost.newest, goesBack: goesBack)
+        if movingTheBranch, goesBack, let head = refs.head {
+            let upstream = refs.refs.first { $0.name == refs.currentBranch }?.upstream
+            found.takenOff = try await takenOff(from: head, to: commit, upstream: upstream, in: worktree, git: git)
+        }
+        return found
+    }
+
+    /// Counts what going back from `head` to a commit takes off the branch, and
+    /// finds a remote that still has it.
+    private static func takenOff(from head: ObjectID, to commit: ObjectID, upstream: String?, in worktree: String, git: Git) async throws -> TakenOff {
+        /// How many of the commits these refs don't lead to.
+        @Sendable func count(without refs: [String]) async throws -> Int {
+            let counted = try await git.text(GitCommand(["rev-list", "--count", head.hex, "--not", commit.hex] + refs, in: worktree))
+            return Int(counted) ?? 0
+        }
+        async let commits = count(without: [])
+        // Comparing only the trees, without looking for renames, reads no file. git
+        // opens the index first all the same, and a damaged one fails this, which
+        // is no reason not to ask.
+        async let changed = try? git.text(GitCommand("diff-tree", "-r", "--no-renames", "--name-only", "-z", commit.hex, head.hex, in: worktree))
+        var holder: TakenOff.Holder?
+        if let upstream, upstream.hasPrefix("refs/remotes/"), try await count(without: [upstream]) == 0 {
+            let names = try await git.text(GitCommand("remote", in: worktree)).split(separator: "\n").map(String.init)
+            holder = .remote(RemoteDetails.remoteName(of: Ref.shortName(upstream), amongLongestFirst: names.sorted { $0.count > $1.count }))
+        } else if try await count(without: ["--remotes"]) == 0 {
+            holder = .remotes
+        }
+        return TakenOff(commits: try await commits, files: await changed?.utf8.count { $0 == 0 } ?? 0, holder: holder)
     }
 
     /// Which of these refs lead to a commit.

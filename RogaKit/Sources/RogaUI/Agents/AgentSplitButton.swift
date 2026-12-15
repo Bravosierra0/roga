@@ -4,7 +4,7 @@ import SwiftUI
 /// A button that has the default agent do a job, cut in two by a thin line,
 /// with a chevron that opens the agent popover under it, as a card, for
 /// choosing the agent, its model and its effort (decisions 91 and 139). Resolve in the diff's header
-/// and Fix in a dialog use it, as Generate's button does in the message box,
+/// and Fix in a dialog use it, as Describe's button does in the message box,
 /// and all three open the same popover.
 ///
 /// It has the orange line around it that marks an agent's command
@@ -80,7 +80,7 @@ struct AgentSplitButton: View {
         .disabled(!isEnabled)
         .onHover { isHovering = $0 }
         .fixedSize()
-        // A card under the whole button, as Generate's is over it (decision
+        // A card under the whole button, as Describe's is over it (decision
         // 139), on a dialog's sheet too. A press on either half while it's
         // open is the button's: the chevron closes it, and the other half
         // runs what was picked.

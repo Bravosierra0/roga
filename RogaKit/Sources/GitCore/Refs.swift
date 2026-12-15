@@ -105,12 +105,21 @@ public struct RefList: Sendable, Hashable {
     /// which `currentBranch` leaves out because there's no ref by that name
     /// yet. Nil once it has a commit, and for a detached `HEAD`.
     public var unbornBranch: String?
+    /// The folders of the repository's worktrees, the main one's first, or none
+    /// for a list read without them. A worktree whose folder is missing is left
+    /// out, and so is a bare repository's own folder.
+    public var worktrees: [String]
+    /// The commit `HEAD` is on in each of `worktrees` that's on no branch, by
+    /// its folder, which no ref may lead to.
+    public var detachedHeads: [String: ObjectID]
 
-    public init(refs: [Ref] = [], currentBranch: String? = nil, head: ObjectID? = nil, unbornBranch: String? = nil) {
+    public init(refs: [Ref] = [], currentBranch: String? = nil, head: ObjectID? = nil, unbornBranch: String? = nil, worktrees: [String] = [], detachedHeads: [String: ObjectID] = [:]) {
         self.refs = refs
         self.currentBranch = currentBranch
         self.head = head
         self.unbornBranch = unbornBranch
+        self.worktrees = worktrees
+        self.detachedHeads = detachedHeads
     }
 
     /// The branch that others are compared with when they have no upstream.

@@ -403,12 +403,13 @@ struct TrustKeyPopover: View {
 
 /// What the Signature line shows after its label, which the commit panel
 /// puts in the column with the other labels (decision 109): a mark and a
-/// few words on one line, then the key on a line of its own, which ends
-/// with anything that follows, such as Trust This Key…. Both lines are
-/// always there, so that what the check finds changes only the first
-/// line's mark, color and words. Why, and who signed, are in the tooltip.
-/// The words are followed by the chevron that opens the key's menu
-/// (decision 117).
+/// few words, then the key, which anything that follows, such as Trust
+/// This Key…, comes before. The key ends the words' line when there's room
+/// for it beside the longest words, and otherwise has a line of its own
+/// under them (decision 179). Which it is depends on the width and the key
+/// alone, so that what the check finds changes only the mark, the color
+/// and the words. Why, and who signed, are in the tooltip. The words are
+/// followed by the chevron that opens the key's menu (decision 117).
 struct SignatureLineContent<Accessory: View, Menu: View>: View {
     let words: SignatureWords
     /// The key that made the signature, or nil while it's read, and for
@@ -421,8 +422,8 @@ struct SignatureLineContent<Accessory: View, Menu: View>: View {
     @ViewBuilder var menu: Menu
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
+        SignatureLineLayout(roomForWords: SignatureLineRoom.words, roomForKey: SignatureLineRoom.key) {
+            HStack(alignment: .firstTextBaseline, spacing: SignatureLineRoom.spacing) {
                 // One mark fades out as the next fades in, in the same place.
                 ZStack {
                     words.icon.image
@@ -446,21 +447,142 @@ struct SignatureLineContent<Accessory: View, Menu: View>: View {
             }
             .foregroundStyle(words.color)
             .help(words.help ?? words.title)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                // A space keeps the line's height while there's no key yet.
-                Text(key ?? " ")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
-                    .help(key ?? "")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                accessory
-            }
+            // A space keeps the line's height while there's no key yet.
+            Text(key ?? " ")
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+                .help(key ?? "")
+            accessory
         }
         .font(.system(size: 12))
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// How much room the Signature line's words and key take (decision 179).
+enum SignatureLineRoom {
+    /// The space between the mark, the words and the chevron.
+    static let spacing: CGFloat = 4
+
+    /// The width the words' line keeps beside the key: the longest words any
+    /// signature has, with the mark, the chevron and the spaces between them.
+    /// A good signature from someone else names them, and is cut short when
+    /// that's longer.
+    static let words: CGFloat = {
+        let font = NSFont.systemFont(ofSize: 12)
+        let widest = SignatureWords.fixedTitles.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        let mark = ceil(12 / 1.128)
+        let chevron: CGFloat = 16
+        return ceil(widest) + mark + chevron + 2 * spacing
+    }()
+
+    /// The room the key needs beside the words: an OpenPGP key's ID, which
+    /// is 16 digits.
+    static let key: CGFloat = {
+        let font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        return ceil((String(repeating: "0", count: 16) as NSString).size(withAttributes: [.font: font]).width)
+    }()
+}
+
+/// Lays out the Signature line: the words first, then the key, then
+/// anything that follows the key, such as Trust This Key…. The key goes at
+/// the end of the words' line, at its right edge, when the line is wide
+/// enough for the longest of the words and an OpenPGP key's 16 digits. A
+/// longer key is cut in the middle there, as an SSH key's fingerprint is,
+/// and so is a key that Trust This Key… takes room from.
+/// Otherwise the key starts a line of its own under the words, which ends
+/// with what follows it. Neither the words nor the key decide which, so
+/// that the key arriving, and the check's answer changing the words, never
+/// move anything (decisions 109 and 179).
+struct SignatureLineLayout: Layout {
+    /// The width the words' line keeps beside the key.
+    var roomForWords: CGFloat
+    /// The width the key needs beside the words.
+    var roomForKey: CGFloat
+    /// The space between the words, the key and what follows it.
+    var gap: CGFloat = 8
+    /// The space between the words' line and the key's.
+    var lineSpacing: CGFloat = 1
+
+    /// Whether the key ends the words' line at this width.
+    func keyFitsBesideWords(width: CGFloat) -> Bool {
+        width >= roomForWords + gap + roomForKey
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrangement(width: proposal.width, subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let arrangement = arrangement(width: bounds.width, subviews: subviews)
+        for (index, frame) in arrangement.frames.enumerated() {
+            subviews[index].place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(width: frame.width, height: frame.height)
+            )
+        }
+    }
+
+    /// The words' baseline, which the label beside the line lines up with.
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? {
+        guard guide == .firstTextBaseline else { return nil }
+        return bounds.minY + arrangement(width: bounds.width, subviews: subviews).firstBaseline
+    }
+
+    private struct Arrangement {
+        var frames: [CGRect]
+        var size: CGSize
+        var firstBaseline: CGFloat
+    }
+
+    /// Where each part goes at a width, or at its ideal width with none. A
+    /// line's parts share its first baseline.
+    private func arrangement(width proposed: CGFloat?, subviews: Subviews) -> Arrangement {
+        guard subviews.count >= 2 else { return Arrangement(frames: subviews.map { _ in .zero }, size: .zero, firstBaseline: 0) }
+        let keyWidth = subviews[1].sizeThatFits(.unspecified).width
+        let after = subviews.count > 2 ? subviews[2].sizeThatFits(.unspecified).width : nil
+        let roomAfter = after.map { $0 + gap } ?? 0
+        let width = proposed ?? subviews[0].sizeThatFits(.unspecified).width + gap + keyWidth + roomAfter
+
+        typealias Part = (index: Int, x: CGFloat, width: CGFloat)
+        var lines: [[Part]]
+        if keyFitsBesideWords(width: width) {
+            // The words keep their room, and what follows the key, such as
+            // Trust This Key…, takes the key's. The key gives way, since its
+            // tooltip and the chevron's menu have all of it.
+            let shownKey = max(0, min(keyWidth, width - roomForWords - gap - roomAfter))
+            let words = max(0, width - shownKey - gap - roomAfter)
+            var line: [Part] = [(0, 0, words)]
+            if let after { line.append((2, words + gap, after)) }
+            line.append((1, width - shownKey, shownKey))
+            lines = [line]
+        } else {
+            var keyLine: [Part] = [(1, 0, max(0, width - roomAfter))]
+            if let after { keyLine.append((2, width - after, after)) }
+            lines = [[(0, 0, width)], keyLine]
+        }
+
+        var frames = Array(repeating: CGRect.zero, count: subviews.count)
+        var y: CGFloat = 0
+        var firstBaseline: CGFloat = 0
+        for (number, line) in lines.enumerated() {
+            let measured = line.map { part in
+                let proposal = ProposedViewSize(width: part.width, height: nil)
+                let dimensions = subviews[part.index].dimensions(in: proposal)
+                return (part: part, height: dimensions.height, baseline: dimensions[VerticalAlignment.firstTextBaseline])
+            }
+            let ascent = measured.map(\.baseline).max() ?? 0
+            let descent = measured.map { $0.height - $0.baseline }.max() ?? 0
+            for item in measured {
+                frames[item.part.index] = CGRect(x: item.part.x, y: y + ascent - item.baseline, width: item.part.width, height: item.height)
+            }
+            if number == 0 { firstBaseline = ascent }
+            y += ascent + descent + (number < lines.count - 1 ? lineSpacing : 0)
+        }
+        return Arrangement(frames: frames, size: CGSize(width: width, height: y), firstBaseline: firstBaseline)
     }
 }
 
@@ -534,6 +656,16 @@ struct SignatureWords: Equatable {
         self.title = title
         self.help = help
         self.tone = tone
+    }
+
+    /// Every title the line can have that doesn't name the signer, for each
+    /// format, which says how much room the words need.
+    static var fixedTitles: [String] {
+        let results: [SignatureCheck.Result] = [.good, .untrusted, .expired, .revoked, .bad, .missingKey, .notChecked]
+        let checked = CommitIdentity.SigningFormat.allCases.flatMap { format in
+            [SignatureWords(format: format, check: nil).title] + results.map { SignatureWords(format: format, check: SignatureCheck(result: $0)).title }
+        }
+        return checked + [failed("").title]
     }
 
     /// What the line says when git couldn't be run to check.

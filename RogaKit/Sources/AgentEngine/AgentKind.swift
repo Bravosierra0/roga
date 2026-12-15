@@ -18,7 +18,7 @@ public enum AgentKind: String, Sendable, Hashable, CaseIterable, Codable, Identi
         }
     }
 
-    /// The name in a button's few words, as in Generate with Claude, where the
+    /// The name in a button's few words, as in Describe with Claude, where the
     /// full name would be long.
     public var shortName: String {
         switch self {

@@ -508,7 +508,7 @@ public final class RepositoryList {
     }
 
     /// Takes the lock off a linked worktree, then lists the repository's
-    /// worktrees again, so that its row and its tab stop showing the lock. It
+    /// worktrees again, so that its rows stop showing the lock. It
     /// looks again even when git refuses, as when something else unlocked it
     /// first, so that the list shows what's true.
     ///
@@ -987,11 +987,13 @@ public final class RepositoryList {
     private func countUncommittedFiles(in repository: ListedRepository, session: RepositorySession, only: Set<String>? = nil, asNewAs change: Int? = nil) async {
         // Counting only some of them keeps what it knew about the others.
         var counts = only == nil ? [:] : repository.uncommittedFiles
+        var staged = only == nil ? [:] : repository.stagedFiles
         var failures = only == nil ? [:] : repository.statusFailures
         var conflicted = only == nil ? [] : repository.conflictedWorktrees
         var unfinished = only == nil ? [:] : repository.unfinishedWork
         for worktree in repository.worktrees where !worktree.isBare && !worktree.isPrunable && only?.contains(worktree.path) != false {
             counts[worktree.path] = nil
+            staged[worktree.path] = nil
             failures[worktree.path] = nil
             conflicted.remove(worktree.path)
             unfinished[worktree.path] = nil
@@ -1007,6 +1009,8 @@ public final class RepositoryList {
                 continue
             }
             counts[worktree.path] = status.fileCount
+            // jj has no staging, and git's there says nothing about it.
+            if worktree.jjWorkspace == nil, !status.staged.isEmpty { staged[worktree.path] = status.staged.count }
             if worktree.jjWorkspace != nil, let work = await Self.jjUnfinishedWork(in: worktree.path, status: status, session: session) {
                 if work?.hasConflicts == true { conflicted.insert(worktree.path) }
                 unfinished[worktree.path] = work
@@ -1017,6 +1021,7 @@ public final class RepositoryList {
             unfinished[worktree.path] = UnfinishedWork(work: stopped, conflicts: status.conflicted.count)
         }
         if counts != repository.uncommittedFiles { repository.uncommittedFiles = counts }
+        if staged != repository.stagedFiles { repository.stagedFiles = staged }
         if failures != repository.statusFailures { repository.statusFailures = failures }
         if conflicted != repository.conflictedWorktrees { repository.conflictedWorktrees = conflicted }
         if unfinished != repository.unfinishedWork { repository.unfinishedWork = unfinished }
@@ -1174,6 +1179,9 @@ public final class ListedRepository: Identifiable {
     fileprivate(set) var worktrees: [Worktree] = []
     /// How many files have uncommitted changes in each worktree, by its folder.
     fileprivate(set) var uncommittedFiles: [String: Int] = [:]
+    /// How many of those have staged changes, for the worktrees' rows in
+    /// history (decision 176).
+    fileprivate(set) var stagedFiles: [String: Int] = [:]
     /// What git said about each worktree whose uncommitted files it couldn't
     /// list, by its folder. Those worktrees have no count.
     fileprivate(set) var statusFailures: [String: String] = [:]
@@ -1224,7 +1232,7 @@ public final class ListedRepository: Identifiable {
     }
 
     /// A repository that isn't in a list, for checking how a sidebar lays out.
-    init(path: String, customName: String? = nil, owners: [String] = [], isExpanded: Bool = false, keptWorktrees: Set<String> = [], state: State = .opening, worktrees: [Worktree] = [], uncommittedFiles: [String: Int] = [:], statusFailures: [String: String] = [:], conflictedWorktrees: Set<String> = [], unfinishedWork: [String: UnfinishedWork] = [:], upstreams: [String: UpstreamCounts] = [:], aheadOfMain: [String: MainCounts] = [:], deletingWorktrees: Set<String> = [], identity: CommitIdentity? = nil) {
+    init(path: String, customName: String? = nil, owners: [String] = [], isExpanded: Bool = false, keptWorktrees: Set<String> = [], state: State = .opening, worktrees: [Worktree] = [], uncommittedFiles: [String: Int] = [:], stagedFiles: [String: Int] = [:], statusFailures: [String: String] = [:], conflictedWorktrees: Set<String> = [], unfinishedWork: [String: UnfinishedWork] = [:], upstreams: [String: UpstreamCounts] = [:], aheadOfMain: [String: MainCounts] = [:], deletingWorktrees: Set<String> = [], identity: CommitIdentity? = nil) {
         self.path = path
         self.customName = customName
         self.identity = identity
@@ -1234,6 +1242,7 @@ public final class ListedRepository: Identifiable {
         self.state = state
         self.worktrees = worktrees
         self.uncommittedFiles = uncommittedFiles
+        self.stagedFiles = stagedFiles
         self.statusFailures = statusFailures
         self.conflictedWorktrees = conflictedWorktrees
         self.unfinishedWork = unfinishedWork

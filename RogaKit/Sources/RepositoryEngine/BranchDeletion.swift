@@ -139,7 +139,7 @@ public struct CommitBranchesDeletion: Sendable, Hashable {
     /// refuses to delete.
     public var checkedOut: [BranchDeletion]
     /// The main branch, when it was among the names and the deletion keeps it,
-    /// as deleting a folder of branches or the ones picked in the refs panel
+    /// as deleting a folder of branches or the ones picked in the refs card
     /// does (decision 121).
     public var main: BranchDeletion?
     /// How many commits go when every one of `branches` does.
@@ -179,7 +179,7 @@ public struct CommitBranchesDeletion: Sendable, Hashable {
     ///     since, as an agent's branch may have, are left out: they're no longer what
     ///     was asked about, and counting them as if they were here would hide
     ///     whatever they moved to. Nil for branches on different commits, as the
-    ///     merged branches the refs panel deletes are, which are taken wherever
+    ///     merged branches the refs card deletes are, which are taken wherever
     ///     they are now, leaving out any that are gone.
     ///   - keepingMain: Whether the main branch stays when it's among them, in
     ///     `main` rather than `branches`.

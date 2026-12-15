@@ -205,7 +205,7 @@ enum SetupWords {
 
     // MARK: Agents
 
-    static let agentsSub = "Generate commit messages, resolve conflicts and fix Git errors with a coding agent, and see what your agents are doing in the sidebar."
+    static let agentsSub = "Describe changes, resolve conflicts and fix Git errors with a coding agent, and see what your agents are doing in the sidebar."
     static let noAgentsHeading = "No coding agents found"
     static let noAgentsSub = "No Claude Code, Codex or OpenCode installations were detected in PATH or standard installation locations. Agents are optional and can be configured later in Settings › Agents."
 
@@ -216,7 +216,7 @@ enum SetupWords {
         return "Use \(and(found.map(\.name))) in Roga?"
     }
 
-    /// The agent Generate, Resolve and Fix would run: the default Settings
+    /// The agent Describe, Resolve and Fix would run: the default Settings
     /// keeps, while Roga found it, and otherwise the first Roga found.
     static func defaultAgent(found: [AgentKind], agents: AgentProvider) -> AgentKind? {
         if case .known(let kind)? = agents.defaultChoice, found.contains(kind) { return kind }
@@ -398,13 +398,13 @@ enum SetupWords {
     /// - Parameters:
     ///   - found: The agents Roga found, each with the version it would run.
     ///   - usable: The ones in use, which is all of them or none.
-    ///   - defaultAgent: The one Generate, Resolve and Fix run.
+    ///   - defaultAgent: The one Describe, Resolve and Fix run.
     static func chosenAgents(found: [(kind: AgentKind, version: String)], usable: [AgentKind], defaultAgent: AgentKind?) -> Chosen {
         guard !found.isEmpty else {
             return Chosen(mark: .off, value: "None found", detail: "Claude Code, Codex and OpenCode aren't installed.")
         }
         guard !usable.isEmpty else {
-            return Chosen(mark: .off, value: "Not used", detail: "Agent commands and the Generate button are hidden.")
+            return Chosen(mark: .off, value: "Not used", detail: "Agent commands and the Describe button are hidden.")
         }
         let names = found.filter { usable.contains($0.kind) }.map { "\($0.kind.name) \($0.version)" }
         return Chosen(mark: .ok, value: and(names), detail: defaultAgent.map { "\($0.name) is the default." })

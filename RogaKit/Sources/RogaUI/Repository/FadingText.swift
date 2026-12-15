@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Text on one line that fades out over its last points when it doesn't fit,
 /// rather than being cut short with an ellipsis (decision 51). Names in the
-/// sidebar and the refs panel, and a sidebar row's second line, use it. What's
+/// sidebar and the refs card, and a sidebar row's second line, use it. What's
 /// shown is always the start of the text, so two branches that differ only at
 /// their end look alike until the row is wider. Their tooltips have the rest.
 ///

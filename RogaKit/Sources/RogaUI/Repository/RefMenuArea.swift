@@ -14,6 +14,8 @@ struct RefMenuArea: NSViewRepresentable {
     /// Builds the menu as it opens, in place of `entries`, for a menu that needs
     /// something too slow to find out whenever the row is drawn.
     var entriesOnOpen: (() -> [RefMenu.Entry])?
+    /// What a right-click opens instead, when a plain click opens another menu.
+    var contextEntries: (() -> [RefMenu.Entry])?
 
     func makeNSView(context: Context) -> RefMenuAreaView {
         RefMenuAreaView()
@@ -22,6 +24,7 @@ struct RefMenuArea: NSViewRepresentable {
     func updateNSView(_ view: RefMenuAreaView, context: Context) {
         view.entries = entries
         view.entriesOnOpen = entriesOnOpen
+        view.contextEntries = contextEntries
         view.opensOnClick = opensOnClick
         opener?.view = view
     }
@@ -40,6 +43,7 @@ final class RefMenuOpener {
 final class RefMenuAreaView: NSView {
     var entries: [RefMenu.Entry] = []
     var entriesOnOpen: (() -> [RefMenu.Entry])?
+    var contextEntries: (() -> [RefMenu.Entry])?
     var opensOnClick = false
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -53,7 +57,7 @@ final class RefMenuAreaView: NSView {
         // A popover that a command in it opens, such as New branch from
         // stash…'s, hangs from the row (decision 83).
         MenuAnchor.opened(in: self, at: bounds)
-        return RefMenu.make(entriesOnOpen?() ?? entries)
+        return RefMenu.make(contextEntries?() ?? entriesOnOpen?() ?? entries)
     }
 
     override func didCloseMenu(_ menu: NSMenu, with event: NSEvent?) {

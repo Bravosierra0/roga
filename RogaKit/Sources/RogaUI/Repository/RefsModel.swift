@@ -4,7 +4,7 @@ import Observation
 import SwiftUI
 import RepositoryEngine
 
-/// What the refs panel shows of a worktree's repository. The lists on screen
+/// What the refs card shows of a worktree's repository (decision 176). The lists
 /// stay until the new ones arrive, so reading them again doesn't flicker.
 @Observable
 final class RefsModel {
@@ -15,7 +15,7 @@ final class RefsModel {
         case failed(String)
     }
 
-    /// How the panel orders its lists.
+    /// How the card orders its lists.
     enum Sort: String, CaseIterable {
         case name
         case date
@@ -28,42 +28,47 @@ final class RefsModel {
         }
     }
 
-    /// The panel's sections, in the order it shows them.
+    /// The card's sections, in the order it shows them.
     enum Section: String, CaseIterable {
-        /// Every branch here, each with its remotes' copies (decision 135).
+        /// The repository's worktrees, when it has more than one, each with the
+        /// branch it has checked out (decision 176).
+        case worktrees
+        /// The branches here that no worktree in the section above has, each
+        /// with its remotes' copies (decision 135).
         case branches
         /// The branches that remotes have and nothing here has or tracks.
         case onlyOnRemotes
-        /// The remotes themselves, without their branches.
-        case remotes
-        case tags
         case stashes
+        case tags
         /// The worktree's submodules, which is the one section that belongs to
         /// the worktree rather than the repository (decision 75).
         case submodules
 
-        var title: String {
+        /// What heads the section. A jj workspace's branches are bookmarks, and
+        /// its worktrees workspaces (decisions 141 and 143).
+        ///
+        /// - Parameter besideWorktrees: Whether the card lists worktrees, which
+        ///   have the rest of the branches.
+        func title(isJJ: Bool, besideWorktrees: Bool = false) -> String {
             switch self {
-            case .branches: "Branches"
+            case .worktrees: isJJ ? "Workspaces" : "Worktrees"
+            case .branches: isJJ ? "Bookmarks" : besideWorktrees ? "Not in a worktree" : "Branches"
             case .onlyOnRemotes: "Only on remotes"
-            case .remotes: "Remotes"
-            case .tags: "Tags"
             case .stashes: "Stashes"
+            case .tags: "Tags"
             case .submodules: "Submodules"
             }
-        }
-
-        /// What a jj workspace calls the section, where branches are bookmarks
-        /// (decision 141).
-        func title(isJJ: Bool) -> String {
-            isJJ && self == .branches ? "Bookmarks" : title
         }
 
         /// How many it has, in words, as in `12 branches`, or `12 bookmarks` in a
         /// jj workspace, Only on remotes' included (decision 143).
         func counted(_ count: Int, isJJ: Bool) -> String {
-            guard isJJ, self == .branches || self == .onlyOnRemotes else { return counted(count) }
-            return "\(count.formatted()) \(count == 1 ? "bookmark" : "bookmarks")"
+            guard isJJ else { return counted(count) }
+            switch self {
+            case .branches, .onlyOnRemotes: return "\(count.formatted()) \(count == 1 ? "bookmark" : "bookmarks")"
+            case .worktrees: return "\(count.formatted()) \(count == 1 ? "workspace" : "workspaces")"
+            case .stashes, .tags, .submodules: return counted(count)
+            }
         }
 
         /// How many it has, in words, as in `12 branches`, for VoiceOver to
@@ -71,8 +76,8 @@ final class RefsModel {
         /// (decision 125).
         func counted(_ count: Int) -> String {
             let one = switch self {
+            case .worktrees: "worktree"
             case .branches, .onlyOnRemotes: "branch"
-            case .remotes: "remote"
             case .tags: "tag"
             case .stashes: "stash"
             case .submodules: "submodule"
@@ -85,13 +90,11 @@ final class RefsModel {
             return "\(count.formatted()) \(count == 1 ? one : many)"
         }
 
-        /// Whether the section has a place in the panel with `count` rows. A section
-        /// with none says only that there are none, as a list with no files would
-        /// (decision 61), so Only on remotes, Tags, Stashes and Submodules go.
-        /// Remotes has to stay for its plus, which adds the first one. A filter
-        /// that leaves any of them empty hides it.
-        func isShown(count: Int, isFiltering: Bool) -> Bool {
-            count > 0 || (!isFiltering && (self == .branches || self == .remotes))
+        /// Whether the section has a place in the card with `count` rows. One with
+        /// none goes, except that a repository with no branches at all says so,
+        /// as a list with no files would (decision 61).
+        func isShown(count: Int, isFiltering: Bool, besideWorktrees: Bool = false) -> Bool {
+            count > 0 || (self == .branches && !isFiltering && !besideWorktrees)
         }
     }
 
@@ -125,19 +128,17 @@ final class RefsModel {
     /// The local branch a Shift-click picks from: the last one clicked without
     /// Shift.
     @ObservationIgnored private var pickAnchor: String?
-    /// Whether a menu command asked for the keyboard to go to the filter, which
-    /// the panel does once it's showing.
-    var wantsFilterFocus = false
-    /// Whether the filter field shows, which it doesn't until someone asks for it.
-    private(set) var isFilterShown = false
-    /// What the pointer has rested on, in the panel or among the window's tabs,
-    /// which lights up the rows and the tab that go with it (decision 119).
-    private(set) var pointing: Pointing?
-    /// The rows and the tab that light up with what the pointer rests on.
-    private(set) var links = Links()
-    /// The pill at the edge of the list that names the row `links` lights up,
-    /// while that row is out of view, and says which way it is.
-    private(set) var pill: Pill?
+    /// Where the card hangs from while it shows, or nil while it doesn't
+    /// (decision 176).
+    private(set) var card: CardPlace?
+
+    /// What opens the card.
+    enum CardPlace {
+        /// The branch's name, in the composer or the branch's row.
+        case branch
+        /// The button in the row along the top of the window.
+        case titleRow
+    }
 
     /// Says that the submodules have been listed again, and whether each one's
     /// own repository has been read for that list yet, so that the panels can
@@ -157,33 +158,23 @@ final class RefsModel {
     /// key press in the filter would be wasted work.
     @ObservationIgnored private var sorted: (sort: Sort, details: RefDetails)?
     /// The latest rows of the branches, in folders, because a remote can have
-    /// thousands of branches, and the panel asks for them on every step of the
+    /// thousands of branches, and the card asks for them on every step of the
     /// arrow keys.
-    @ObservationIgnored private var grouped: (sort: Sort, filter: String, collapsed: Set<String>, rows: BranchRows)?
-    /// Where each branch's row is among the rows of branches, the ones here
-    /// first and then the ones only on remotes, which says whether a row out
-    /// of view is above or below the ones in view.
-    @ObservationIgnored private var rowOrder: [String: Int] = [:]
-    /// The full names of the branches whose rows are in view.
-    @ObservationIgnored private var visibleRows: Set<String> = []
-    /// What the pointer is on now, which lights up once it has rested there.
-    @ObservationIgnored private var wanted: Pointing?
-
+    @ObservationIgnored private var grouped: (sort: Sort, filter: String, collapsed: Set<String>, listed: Set<String>, rows: BranchRows)?
     init(session: RepositorySession, worktree: String) {
         self.session = session
         self.worktree = worktree
     }
 
-    /// Shows the filter field, or goes back to it if it's showing.
-    func showFilter() {
-        isFilterShown = true
-        wantsFilterFocus = true
+    /// Shows the card, with the keyboard in its field.
+    func openCard(at place: CardPlace) {
+        card = place
     }
 
-    /// Hides the filter field, and lists everything again.
-    func closeFilter() {
+    /// Takes the card away, and lists everything again the next time.
+    func closeCard() {
+        card = nil
         filter = ""
-        isFilterShown = false
     }
 
     /// Reads the lists again. It returns when that's done, or when the task is
@@ -215,132 +206,6 @@ final class RefsModel {
             picked = picked.intersection(names)
             if picked.count < 2 { picked = [] }
         }
-        showLinks()
-    }
-
-    // MARK: What the pointer lights up
-
-    /// Something the pointer can rest on that has rows or a tab tied to it.
-    enum Pointing: Hashable {
-        /// A branch's row, by the branch's full name.
-        case ref(String)
-        /// A worktree's tab, by the worktree's folder.
-        case worktree(String)
-    }
-
-    /// What lights up with what the pointer rests on.
-    struct Links: Equatable {
-        /// The full names of the branches whose rows tint, in the order the
-        /// panel lists them.
-        var refs: [String] = []
-        /// The folder of the worktree whose tab glows.
-        var worktree: String?
-        /// The slot in `RemoteOrder` of the remote whose color they light up
-        /// in, which is the color of the branch's badge: its upstream's remote's,
-        /// or gray for nil (decision 134).
-        var slot: Int?
-    }
-
-    /// The pill at the edge of the list.
-    struct Pill: Equatable {
-        /// The branch's short name, as in `origin/tm/fix-login`.
-        var name: String
-        /// Whether its row is below the rows in view rather than above them.
-        var isBelow: Bool
-        /// The slot of the remote whose color its edge takes, as `Links` has it.
-        var slot: Int?
-    }
-
-    /// How long the pointer rests on something before what goes with it lights
-    /// up, so that running the pointer down the list doesn't flash every tab on
-    /// the way.
-    static let restingTime = Duration.milliseconds(150)
-    /// How long what lit up stays after the pointer leaves, so that moving from
-    /// one row to the next doesn't turn it off and on again.
-    static let leavingTime = Duration.milliseconds(80)
-
-    /// Says that the pointer is on something, which lights up what goes with it
-    /// once the pointer has rested there.
-    func point(at target: Pointing) {
-        wanted = target
-        Task { [weak self] in
-            try? await Task.sleep(for: Self.restingTime)
-            guard let self, self.wanted == target else { return }
-            self.setPointing(target)
-        }
-    }
-
-    /// Says that the pointer has left something. What lit up goes, unless the
-    /// pointer has moved on to something else already.
-    func stopPointing(at target: Pointing) {
-        guard wanted == target else { return }
-        wanted = nil
-        Task { [weak self] in
-            try? await Task.sleep(for: Self.leavingTime)
-            guard let self, self.wanted == nil else { return }
-            self.setPointing(nil)
-        }
-    }
-
-    private func setPointing(_ target: Pointing?) {
-        guard target != pointing else { return }
-        pointing = target
-        showLinks()
-    }
-
-    /// Records whether a branch's row is in view, which says whether the pill
-    /// shows.
-    func setVisible(_ visible: Bool, ref name: String) {
-        if visible { visibleRows.insert(name) } else { visibleRows.remove(name) }
-        if links.refs.first == name { showPill() }
-    }
-
-    private func showLinks() {
-        let details: RefDetails? = if case .loaded(let details) = content { details } else { nil }
-        let new = Self.links(for: pointing, in: details)
-        if new != links { links = new }
-        showPill()
-    }
-
-    private func showPill() {
-        let new = Self.pill(for: links, visible: visibleRows, order: rowOrder)
-        if new != pill { pill = new }
-    }
-
-    /// The pill for what lights up, while the first row it lights up is out of
-    /// view, pointing past the rows in view toward it.
-    ///
-    /// - Parameters:
-    ///   - visible: The full names of the branches whose rows are in view.
-    ///   - order: Where each branch's row is among the rows of branches.
-    static func pill(for links: Links, visible: Set<String>, order: [String: Int]) -> Pill? {
-        guard let target = links.refs.first, !visible.contains(target) else { return nil }
-        let isBelow = if let index = order[target], let top = visible.compactMap({ order[$0] }).min() {
-            index > top
-        } else {
-            // In a closed folder or section, a remote branch is below the
-            // local ones and a local one above the remotes.
-            target.hasPrefix(Ref.remoteBranchPrefix)
-        }
-        return Pill(name: Ref.shortName(target), isBelow: isBelow, slot: links.slot)
-    }
-
-    /// What lights up with what the pointer rests on. A branch here lights up
-    /// the tab of the worktree that has it. Its upstream is in its own row now
-    /// rather than a row of its own (decision 135), so nothing else in the
-    /// panel lights up with it, and a branch only on remotes lights up
-    /// nothing. A tab lights up its branch's row.
-    static func links(for pointing: Pointing?, in details: RefDetails?) -> Links {
-        guard let pointing, let details else { return Links() }
-        let order = RemoteOrder(details.remotes.map(\.name))
-        switch pointing {
-        case .ref(let name):
-            guard let branch = details.branches.first(where: { $0.name == name }) else { return Links() }
-            return Links(worktree: branch.worktree, slot: Self.slot(of: branch, in: order))
-        case .worktree(let path):
-            guard let branch = details.branches.first(where: { $0.worktree == path }) else { return Links() }
-            return Links(refs: [branch.name], slot: Self.slot(of: branch, in: order))
-        }
     }
 
     /// The slot of the remote whose color a local branch takes: its
@@ -351,20 +216,9 @@ final class RefsModel {
     }
 
     /// The slot of the remote whose color a local branch takes, in the order
-    /// the panel's remotes have.
+    /// the card's remotes have.
     func slot(of branch: BranchDetails) -> Int? {
         Self.slot(of: branch, in: remoteOrder)
-    }
-
-    /// The color that a row or tab lights up in, which is the branch's own:
-    /// its upstream's remote's, or gray (decision 134).
-    var linkColor: Color { Palette.remote(links.slot).mark }
-
-    /// The tint of a branch's row while what the pointer rests on lights it
-    /// up, which is the selection's strength in the link's color, so that it
-    /// can't be taken for a selection.
-    func linkTint(for name: String) -> Color? {
-        links.refs.contains(name) ? linkColor.opacity(0.14) : nil
     }
 
     /// The full names of the merged branches that no worktree has, which the
@@ -381,9 +235,9 @@ final class RefsModel {
 
     /// Lists the worktree's submodules again, and then reads how each one's
     /// checkout stands, unless they've been read for this look at the worktree
-    /// already (decision 75). The refs panel asks while it's showing, and the
+    /// already (decision 75). The card asks while it's showing, and the
     /// worktree's model asks while a submodule is showing in the panels under
-    /// history, which can be when the refs panel isn't there. Both ask about
+    /// history, which can be when the card isn't there. Both ask about
     /// the same look, and it's read once.
     ///
     /// - Parameter look: The number of the latest look at the worktree's refs
@@ -434,14 +288,14 @@ final class RefsModel {
         onSubmodules(listed, isRead)
     }
 
-    /// The submodules the panel lists, which are the ones whose paths `filter`
+    /// The submodules the card lists, which are the ones whose paths `filter`
     /// leaves.
     var shownSubmodules: [Submodule] {
         guard !filter.isEmpty else { return submodules }
         return submodules.filter { $0.path.range(of: filter, options: .caseInsensitive) != nil }
     }
 
-    /// What the panel lists, in `sort` order, with what `filter` leaves.
+    /// What the card lists, in `sort` order, with what `filter` leaves.
     func shown(sort: Sort) -> RefDetails? {
         guard case .loaded(let details) = content else { return nil }
         if sorted?.sort != sort { sorted = (sort, Self.sorted(details, by: sort)) }
@@ -452,19 +306,20 @@ final class RefsModel {
     /// the filter has text, every folder that has a match in it is open, and
     /// shows only its matches.
     ///
-    /// - Parameter collapsed: The closed folders, by what the full names of
-    ///   their branches start with, as in `refs/heads/tm/`.
-    func branchRows(sort: Sort, collapsed: Set<String>) -> BranchRows? {
-        if let grouped, grouped.sort == sort, grouped.filter == filter, grouped.collapsed == collapsed {
+    /// - Parameters:
+    ///   - collapsed: The closed folders, by what the full names of their
+    ///     branches start with, as in `refs/heads/tm/`.
+    ///   - listed: The full names of the branches that worktrees' rows stand for,
+    ///     which have none here.
+    func branchRows(sort: Sort, collapsed: Set<String>, besides listed: Set<String> = []) -> BranchRows? {
+        if let grouped, grouped.sort == sort, grouped.filter == filter, grouped.collapsed == collapsed, grouped.listed == listed {
             return grouped.rows
         }
         guard case .loaded(let details) = content else { return nil }
         if sorted?.sort != sort { sorted = (sort, Self.sorted(details, by: sort)) }
         guard let sorted else { return nil }
-        let rows = Self.branchRows(sorted.details, filter: filter, sort: sort, collapsed: filter.isEmpty ? collapsed : [])
-        grouped = (sort, filter, collapsed, rows)
-        let names = (rows.local + rows.onlyOnRemotes).compactMap(\.branch?.name)
-        rowOrder = Dictionary(names.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        let rows = Self.branchRows(sorted.details, filter: filter, sort: sort, collapsed: filter.isEmpty ? collapsed : [], besides: listed)
+        grouped = (sort, filter, collapsed, listed, rows)
         return rows
     }
 
@@ -593,8 +448,9 @@ final class RefsModel {
     ///
     /// - Parameter filter: The text that the rows that stay match, by the
     ///   branch's name or a copy's name with its remote.
-    static func branchRows(_ details: RefDetails, filter: String = "", sort: Sort, collapsed: Set<String>) -> BranchRows {
+    static func branchRows(_ details: RefDetails, filter: String = "", sort: Sort, collapsed: Set<String>, besides listed: Set<String> = []) -> BranchRows {
         var (local, onlyOnRemotes) = BranchLine.lines(of: details)
+        if !listed.isEmpty { local.removeAll { listed.contains($0.name) } }
         if !filter.isEmpty {
             local.removeAll { !$0.matches(filter) }
             onlyOnRemotes.removeAll { !$0.matches(filter) }
@@ -705,6 +561,24 @@ final class RefsModel {
         }
     }
 
+    /// The worktrees' rows, the ones that need someone first, as at the top of
+    /// history when they don't all fit there, and then in the order git lists
+    /// them (decision 176). A repository with one worktree has none, since that
+    /// one's branch is among the branches.
+    ///
+    /// - Parameter filter: The text that the rows that stay match, by the
+    ///   branch's name, a remote's copy's, or the folder's.
+    static func worktreeRows(_ worktrees: [LiveWorktree], in details: RefDetails?, filter: String = "") -> [ListedWorktree] {
+        guard worktrees.count > 1 else { return [] }
+        let lines = details.map { Dictionary(BranchLine.lines(of: $0).local.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first }) } ?? [:]
+        let rows = worktrees.map { worktree in
+            ListedWorktree(worktree: worktree, line: worktree.facts.worktree.branch.flatMap { lines[$0] })
+        }
+        return rows.filter { filter.isEmpty || $0.matches(filter) }.enumerated().sorted {
+            ($0.element.worktree.urgency, $0.offset) < ($1.element.worktree.urgency, $1.offset)
+        }.map(\.element)
+    }
+
     /// Keeps what matches `filter`, ignoring case: remotes and tags by name,
     /// and stashes by message. The branches all stay, because their rows
     /// match by their copies' names as well as their own, which
@@ -720,7 +594,22 @@ final class RefsModel {
     }
 }
 
-/// A branch the panel lists, local or on a remote.
+/// A worktree's row in the card.
+struct ListedWorktree: Identifiable, Equatable {
+    var worktree: LiveWorktree
+    /// The branch it has checked out, with its remotes' copies, once the refs
+    /// have been read, or nil for one on no branch.
+    var line: BranchLine?
+
+    var id: String { worktree.path }
+
+    func matches(_ filter: String) -> Bool {
+        func has(_ text: String) -> Bool { text.range(of: filter, options: .caseInsensitive) != nil }
+        return has(worktree.facts.worktree.title) || has((worktree.path as NSString).lastPathComponent) || line?.matches(filter) == true
+    }
+}
+
+/// A branch the card lists, local or on a remote.
 protocol ListedBranch {
     /// The full name, such as `refs/heads/tm/fix-login`.
     var name: String { get }
@@ -763,7 +652,7 @@ struct BranchRow<Branch: ListedBranch>: Identifiable {
     }
 }
 
-/// The rows of the panel's branches, in folders (decision 135).
+/// The rows of the card's branches, in folders (decision 135).
 struct BranchRows {
     /// The rows under Branches.
     var local: [BranchRow<BranchLine>]
@@ -784,7 +673,7 @@ extension BranchDetails {
         /// the title row has its counts.
         case checkedOut
         /// Commits to pull from its upstream and commits to push to it, in
-        /// gray, as a tab has them. For a branch without an upstream, it's the
+        /// gray, as a worktree's row has them. For a branch without an upstream, it's the
         /// commits the main branch doesn't have, which haven't gone anywhere.
         case counts(behind: Int, ahead: Int)
         /// Its commits are all in the main branch already.

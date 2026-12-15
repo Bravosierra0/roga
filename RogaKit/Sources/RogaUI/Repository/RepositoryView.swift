@@ -7,14 +7,26 @@ import MenuUI
 import RepositoryEngine
 import SwiftUI
 
-/// One worktree: its history, and the commit and file selected in it.
-struct RepositoryView: View {
+/// One worktree: its history, and the commit and file selected in it. With room
+/// for them, the files and the diff are beside history, and `composer` floats
+/// at its foot (decision 175).
+struct RepositoryView<Composer: View>: View {
     let model: RepositoryModel
+    /// Where the files and the diff go.
+    let arrangement: PanelArrangement
     /// Shows one of the repository's worktrees in the window, by its folder,
     /// with a commit selected in it.
     let showWorktree: (String, ObjectID?) -> Void
     /// How much room the panels under history take, which the window keeps.
     @Binding var lowerPanelSize: LowerPanelSize
+    /// What floats at history's foot while the panels are beside it.
+    @ViewBuilder let composer: Composer
+    /// How much of history's foot the composer covers.
+    @State private var composerHeight: CGFloat = 0
+    /// How wide history is beside the panels, and how tall the files are over
+    /// the diff there, or 0 until someone drags the line.
+    @AppStorage("historyWidth") private var historyWidth = 0.0
+    @AppStorage("filesHeight") private var filesHeight = 0.0
     @AppStorage("commitPanelHeight") private var commitPanelHeight = 340.0
     /// The same for the row for uncommitted changes, where the diff needs the room
     /// for staging and the message needs it for writing (decision 30). It's 0 until
@@ -28,16 +40,16 @@ struct RepositoryView: View {
         // to one wouldn't update this view. A worktree that's loading gets other
         // updates that cover for that. One that has already loaded may get none,
         // and a drag would change the saved size and leave the line where it was.
-        let _ = (commitPanelHeight, changesPanelHeight, commitPanelWidth, lowerPanelSize)
+        let _ = (commitPanelHeight, changesPanelHeight, commitPanelWidth, lowerPanelSize, historyWidth, filesHeight)
         content
-            .task(id: model.loadRequest) {
+            .task(id: Showing(worktree: model.worktree, request: model.loadRequest)) {
                 model.updateCommitGraph()
                 await model.appear()
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 model.becameActive()
             }
-            .onChange(of: fileLayout, initial: true) {
+            .onChange(of: FilesShown(worktree: model.worktree, layout: fileLayout), initial: true) {
                 model.fileList.layout = fileLayout
             }
             .focusedSceneValue(\.repository, model)
@@ -45,13 +57,27 @@ struct RepositoryView: View {
             .modifier(RepositoryDialogs(model: model))
     }
 
+    /// The history to load, and whose. The view stays as the window goes from one
+    /// of the repository's worktrees to another (decision 176), which takes
+    /// another model.
+    private struct Showing: Equatable {
+        var worktree: String
+        var request: RepositoryModel.LoadRequest
+    }
+
+    /// The same for how the panels list files.
+    private struct FilesShown: Equatable {
+        var worktree: String
+        var layout: FileLayout
+    }
+
     /// How much of history shows beside uncommitted changes until someone drags the
     /// split: the row for them and four commits, enough to see a commit land.
-    private static let historyHeightWithChanges = 4.0 + 5 * 28
+    private static var historyHeightWithChanges: Double { 4 + 5 * 28 }
 
     @ViewBuilder private var content: some View {
         switch model.phase {
-        case .loading:
+        case .loading where arrangement == .under:
             LoadingHistory(explanation: model.slowHistoryExplanation)
         case .failed(let message):
             ContentUnavailableView {
@@ -61,38 +87,65 @@ struct RepositoryView: View {
             } actions: {
                 Button("Try Again") { model.reload() }
             }
-        case .ready:
+        case .loading, .ready:
             let showsChanges = model.selectedChanges.isSelected
-            let scope = model.fileScope
+            let isBeside = arrangement == .beside
             PanelSplit(
+                arrangement: arrangement,
+                upperWidth: $historyWidth,
+                minimumLowerWidth: model.showsBlame ? PanelArrangement.minimumBlameWidth : PanelArrangement.minimumReviewWidth,
                 lowerHeight: showsChanges ? $changesPanelHeight : $commitPanelHeight,
                 lowerSize: $lowerPanelSize,
                 upperHeightUntilDragged: Self.historyHeightWithChanges
             ) {
-                HistoryPanel(model: model, showWorktree: showWorktree)
-            } lower: {
-                if let scope, scope.showing == .blame {
-                    BlamePanel(model: model, scope: scope, size: $lowerPanelSize)
-                } else {
-                    PanelColumns(leadingWidth: $commitPanelWidth) {
-                        if showsChanges {
-                            ChangesPanel(selection: model.selectedChanges, composer: model.composer, canStash: model.canStash, stash: model.stashChanges, workingCopyChange: model.workingCopyChange)
-                        } else {
-                            CommitPanel(model: model)
-                        }
-                    } trailing: {
-                        DiffPanel(
-                            selection: model.selectedFile,
-                            changes: showsChanges ? model.selectedChanges : nil,
-                            submoduleCommands: model.isJJWorkspace ? nil : SubmoduleCommands(stage: model.stageSubmodule, update: model.updateSubmodule),
-                            size: $lowerPanelSize,
-                            blame: { [weak model] in model?.toggleBlame() }
-                        )
+                // The composer is there from the start, so that the branch
+                // doesn't move once history has loaded.
+                ZStack(alignment: .bottom) {
+                    if model.phase.isReady {
+                        HistoryPanel(model: model, footRoom: isBeside ? composerHeight : 0, showWorktree: showWorktree)
+                    } else {
+                        LoadingHistory(explanation: model.slowHistoryExplanation)
+                            .background(Palette.surface)
+                    }
+                    if isBeside {
+                        composer
+                            .id(model.worktree)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
                     }
                 }
+            } lower: {
+                review(of: model)
+                    // The panels belong to the worktree, and history stays.
+                    .id(model.worktree)
             }
             .environment(\.fileMenu, { [weak model] file in model?.fileMenu(for: file) ?? [] })
             .environment(\.isJJWorkspace, model.isJJWorkspace)
+        }
+    }
+
+    /// The files and the diff of what's selected, or a file's blame.
+    @ViewBuilder private func review(of model: RepositoryModel) -> some View {
+        let showsChanges = model.selectedChanges.isSelected
+        if !model.phase.isReady {
+            Palette.surface
+        } else if let scope = model.fileScope, scope.showing == .blame {
+            BlamePanel(model: model, scope: scope, size: $lowerPanelSize)
+        } else {
+            PanelColumns(arrangement: arrangement, leadingWidth: $commitPanelWidth, leadingHeight: $filesHeight) {
+                if showsChanges {
+                    ChangesPanel(selection: model.selectedChanges, composer: model.composer, showsBox: arrangement == .under, canStash: model.canStash, stash: model.stashChanges, workingCopyChange: model.workingCopyChange)
+                } else {
+                    CommitPanel(model: model)
+                }
+            } trailing: {
+                DiffPanel(
+                    selection: model.selectedFile,
+                    changes: showsChanges ? model.selectedChanges : nil,
+                    submoduleCommands: model.isJJWorkspace ? nil : SubmoduleCommands(stage: model.stageSubmodule, update: model.updateSubmodule),
+                    size: $lowerPanelSize,
+                    blame: { [weak model] in model?.toggleBlame() }
+                )
+            }
         }
     }
 }
@@ -127,6 +180,8 @@ private struct LoadingHistory: View {
 /// commands.
 struct HistoryPanel: View {
     let model: RepositoryModel
+    /// How much of its foot the composer covers.
+    var footRoom: CGFloat = 0
     let showWorktree: (String, ObjectID?) -> Void
 
     var body: some View {
@@ -142,7 +197,7 @@ struct HistoryPanel: View {
                     if let scope = model.fileScope {
                         FileScopeBar(scope: scope, leave: model.leaveFileScope)
                     }
-                    CommitList(model: model, version: model.historyVersion, selectedRows: model.selectedRows, showWorktree: showWorktree)
+                    CommitList(model: model, version: model.historyVersion, selectedRows: model.selectedRows, footRoom: footRoom, showWorktree: showWorktree)
                 }
             }
         }
@@ -199,12 +254,12 @@ struct HistoryCommands: View {
     }
 
     /// The order's button. It's one of Roga's own menus, as the sidebar's and
-    /// the refs panel's are, so the order is a submenu that says which one is
+    /// the refs card's are, so the order is a submenu that says which one is
     /// chosen.
     private var orderMenu: some View {
         let entries = Self.orderMenu(commits: model.commitCountDescription, sort: model.sort) { model.sort = $0 }
-        // The refs panel's icon for sorting, since this orders history rather
-        // than leaving anything out.
+        // The icon for sorting, since this orders history rather than leaving
+        // anything out.
         return HoverIcon(size: buttonSize) { Icon.sort.image }
             .overlay { RefMenuArea(entries: entries, opensOnClick: true, opener: orderOpener) }
             .help("Order of History")

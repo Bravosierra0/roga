@@ -20,8 +20,8 @@ enum AgentJob: Hashable, Sendable {
     var sharedNote: String {
         switch self {
         case .generate, .describe: "Selection saved automatically. Resolve and Fix use the same agent."
-        case .resolve: "Selection saved automatically. Generate and Fix use the same agent."
-        case .fix: "Selection saved automatically. Generate and Resolve use the same agent."
+        case .resolve: "Selection saved automatically. Describe and Fix use the same agent."
+        case .fix: "Selection saved automatically. Describe and Resolve use the same agent."
         }
     }
 
@@ -29,7 +29,7 @@ enum AgentJob: Hashable, Sendable {
     /// standard input. A custom agent reads its instructions there too.
     func input(isCustom: Bool) -> String {
         let data = switch self {
-        case .generate: "staged diff"
+        case .generate: "diff"
         case .describe: "working copy's diff"
         case .resolve: "conflicts"
         case .fix: "Git output and diagnostics"

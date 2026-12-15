@@ -144,7 +144,7 @@ public enum StatusParser {
         return checkout
     }
 
-    /// An untracked or conflicted file, whose lines aren't counted. It has
+    /// An untracked or conflicted file, whose lines git doesn't count. It has
     /// counts of zero rather than none, which would mean it's binary.
     private static func uncounted(_ status: DiffFile.Status, path: String) -> DiffFile {
         DiffFile(status: status, path: path, oldMode: 0, newMode: 0, lines: DiffFile.LineCounts(added: 0, removed: 0))

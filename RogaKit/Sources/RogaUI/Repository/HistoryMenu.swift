@@ -66,7 +66,7 @@ enum HistoryMenu {
         /// jj's words (decision 143).
         var isJJ = false
         /// Whether jj shares the repository, where a new folder is a jj
-        /// workspace made from the sidebar or the tabs, so Worktree here… goes
+        /// workspace made from a worktree's own menu, so Worktree here… goes
         /// (decision 146).
         var makesJJWorkspaces = false
     }
@@ -105,7 +105,7 @@ enum HistoryMenu {
         var rename: (() -> Void)?
         var delete: Delete?
         /// Deletes each remote's copy of the branch, after `delete`, for a row in
-        /// the refs panel that stands for the copies too (decision 135).
+        /// the refs card that stands for the copies too (decision 135).
         var deleteFromRemotes: [Delete] = []
         /// Checks out the branch from one remote or another, in place of Check
         /// out, for a branch only on remotes that more than one remote has, since
@@ -149,7 +149,7 @@ enum HistoryMenu {
         var action: () -> Void
     }
 
-    /// The row that deletes what the menu acts on, which history and the refs panel
+    /// The row that deletes what the menu acts on, which history and the refs card
     /// word differently.
     struct Delete {
         var title: String
@@ -214,7 +214,7 @@ enum HistoryMenu {
         }
         var copy: [RefMenu.Entry] = []
         // A row's short ID is its change ID here, unless jj couldn't say, and
-        // the refs panel's rows only know the hash.
+        // the refs card's rows only know the hash.
         if !target.shortID.isEmpty, target.shortID != String(target.commit.hex.prefix(target.shortID.count)) {
             copy.append(.command("Change ID") { actions.copy(target.shortID) })
         }
@@ -408,32 +408,19 @@ extension RepositoryModel {
         forRow row: Int,
         badge: CommitRowContent.Badge?,
         pasteboard: NSPasteboard = .general,
+        worktreeMenu: (String) -> [RefMenu.Entry] = { _ in [] },
         showWorktree: @escaping (String, ObjectID?) -> Void
     ) -> [RefMenu.Entry] {
-        let content = rowContent(row)
-        if content.isWorkingTree {
-            // jj has no stashes, and discards through jj (decision 142).
-            if isJJWorkspace {
-                let canRun = jjEdits.canRun && !workspaceIsStale
-                // An empty working copy has nothing to move or take back.
-                let hasFiles = uncommittedFiles > 0
-                return [
-                    .command("Squash into parent", isEnabled: canRun && hasFiles) { [jjEdits] in jjEdits.run(.squashEverything, .squash) },
-                    .command("New change", isEnabled: canRun) { [jjEdits] in jjEdits.run(.new, .new) },
-                    .divider,
-                    .command("Discard all changes…", isDestructive: true, isEnabled: canRun && hasFiles) { [jjEdits] in
-                        jjEdits.run(.discardEverything, .discardEverything)
-                    },
-                ]
-            }
-            return [
-                .command("Stash changes", isEnabled: canStash) { [weak self] in self?.stashChanges() },
-                .divider,
-                .command("Discard all changes…", isDestructive: true, isEnabled: selectedChanges.canDiscardEverything()) { [selectedChanges] in
-                    selectedChanges.askToDiscardEverything()
-                },
-            ]
+        if topRows.indices.contains(row) {
+            guard let worktree = topRows[row].worktree else { return [] }
+            let commands = worktreeMenu(worktree)
+            guard worktree == self.worktree else { return commands }
+            // With nothing to stash or discard, only what it does with the
+            // worktree is left.
+            let changes = hasWorkingTreeRow ? changesMenuEntries : []
+            return changes + (changes.isEmpty || commands.isEmpty ? [] : [.divider]) + commands
         }
+        let content = rowContent(row)
         guard let commit = commit(atRow: row) else { return [] }
         // A badge says which ref. Elsewhere on the row it's the current branch if
         // that's here, and then local branches, which come first.
@@ -460,6 +447,32 @@ extension RepositoryModel {
         return HistoryMenu.entries(for: target, in: situation, actions: actions)
     }
 
+    /// What right-clicking the row of this worktree's uncommitted changes does
+    /// with them.
+    private var changesMenuEntries: [RefMenu.Entry] {
+        // jj has no stashes, and discards through jj (decision 142).
+        if isJJWorkspace {
+            let canRun = jjEdits.canRun && !workspaceIsStale
+            // An empty working copy has nothing to move or take back.
+            let hasFiles = uncommittedFiles > 0
+            return [
+                .command("Squash into parent", isEnabled: canRun && hasFiles) { [jjEdits] in jjEdits.run(.squashEverything, .squash) },
+                .command("New change", isEnabled: canRun) { [jjEdits] in jjEdits.run(.new, .new) },
+                .divider,
+                .command("Discard all changes…", isDestructive: true, isEnabled: canRun && hasFiles) { [jjEdits] in
+                    jjEdits.run(.discardEverything, .discardEverything)
+                },
+            ]
+        }
+        return [
+            .command("Stash changes", isEnabled: canStash) { [weak self] in self?.stashChanges() },
+            .divider,
+            .command("Discard all changes…", isDestructive: true, isEnabled: selectedChanges.canDiscardEverything()) { [selectedChanges] in
+                selectedChanges.askToDiscardEverything()
+            },
+        ]
+    }
+
     /// The remotes' branches to choose from when checking out a badge that
     /// stands for more than one, since git can't tell which to track, as the
     /// row of a branch only on remotes asks (decision 135). With a branch here
@@ -474,7 +487,7 @@ extension RepositoryModel {
         }
     }
 
-    /// What right-clicking a branch's row in the refs panel offers. Only the
+    /// What right-clicking a branch's row in the refs card offers. Only the
     /// commit at its tip is known here, and whether `HEAD` has it comes from how
     /// the branch stands against `HEAD`.
     ///
@@ -509,7 +522,7 @@ extension RepositoryModel {
         return HistoryMenu.entries(for: target, in: situation, actions: actions)
     }
 
-    /// What right-clicking a tag in the refs panel offers, which is what its badge
+    /// What right-clicking a tag in the refs card offers, which is what its badge
     /// in history offers.
     ///
     /// - Parameter looksForHead: Whether to find out if `HEAD` has the commit, which

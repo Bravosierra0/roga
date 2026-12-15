@@ -1,4 +1,4 @@
-/// One of a worktree's submodules, as the refs panel lists it (decision 75):
+/// One of a worktree's submodules, as the refs card lists it (decision 75):
 /// where the worktree has it, the commit the worktree records for it, and how
 /// the copy checked out there stands against that.
 ///

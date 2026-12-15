@@ -1,7 +1,7 @@
 import Foundation
 import GitCore
 
-/// A branch's row in the refs panel, which stands for the branch here and for
+/// A branch's row in the refs card, which stands for the branch here and for
 /// each remote's copy of it, or for a branch that only remotes have
 /// (decision 135). A copy shows as a cloud after the branch's counts, in its
 /// remote's color.
@@ -128,7 +128,7 @@ struct BranchLine: ListedBranch, Hashable {
     }
 }
 
-/// A remote's copy of a branch, which its row in the refs panel stands for
+/// A remote's copy of a branch, which its row in the refs card stands for
 /// with a cloud in the remote's color (decision 135).
 struct RemoteCopy: Hashable {
     enum Kind: Hashable {

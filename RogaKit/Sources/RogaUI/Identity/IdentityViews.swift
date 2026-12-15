@@ -53,10 +53,9 @@ struct IdentityPerson: View {
         /// the mark.
         case button
         /// Beside a repository's count in the sidebar or its name in
-        /// Settings › Git's list, as large as the message box's line draws
-        /// it. It has no mark, since a second line says what would go wrong,
-        /// and a shield on every repository that signs would say one thing
-        /// many times over.
+        /// Settings › Git's list, smaller. It has no mark, since a second
+        /// line says what would go wrong, and a shield on every repository
+        /// that signs would say one thing many times over.
         case inline
     }
 
@@ -192,126 +191,6 @@ enum IdentityException: Equatable {
 
     var someoneElse: CommitIdentity? {
         if case .someoneElse(let identity) = self { identity } else { nil }
-    }
-}
-
-/// What the top of the message box says about who the commit goes out as
-/// (decision 105). It always says who, and warns instead when the commit
-/// would go wrong.
-enum CommitBoxIdentity: Equatable {
-    /// git config hasn't answered yet, so the box keeps the line's room, and
-    /// the message doesn't move down when the line arrives.
-    case unread
-    /// The line, which stands out when it's someone other than the global
-    /// identity.
-    case line(CommitIdentity, isSomeoneElse: Bool)
-    case warning(CommitIdentity.Problem)
-
-    init(_ identity: CommitIdentity?, defaultIdentity: CommitIdentity?) {
-        guard let identity else {
-            self = .unread
-            return
-        }
-        switch IdentityException(identity, defaultIdentity: defaultIdentity) {
-        case .problem(let problem): self = .warning(problem)
-        case .someoneElse: self = .line(identity, isSomeoneElse: true)
-        case nil: self = .line(identity, isSomeoneElse: false)
-        }
-    }
-}
-
-/// The line at the top of the message box with the name and the email the
-/// commit goes out as, and whether it will be signed (decision 105). It's
-/// gray for the global identity. For anyone else, as for a repository in
-/// `~/work/` that a file included for it gives a work email, the person
-/// takes the email's tint and the name is in ink. A click opens the identity
-/// popover.
-struct CommitBoxIdentityLine: View {
-    let identity: CommitIdentity
-    let isSomeoneElse: Bool
-    let repository: ListedRepository
-    let list: RepositoryList
-    @State private var isEditing = false
-    @State private var isHovering = false
-
-    /// How tall the line is, which the box keeps until git config answers.
-    static let height: CGFloat = 22
-
-    var body: some View {
-        let words = IdentityWords(identity: identity)
-        Button {
-            isEditing = true
-        } label: {
-            // The words for signing go before the email is cut short, since
-            // the shield says it, and the tooltip says it in words.
-            ViewThatFits(in: .horizontal) {
-                line(showsSigningWords: true)
-                line(showsSigningWords: false)
-            }
-            .font(.system(size: 12))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 6)
-            .frame(height: Self.height)
-            .background {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isHovering || isEditing ? Palette.buttonHover : .clear)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .opensOnPress($isEditing)
-        .onHover { isHovering = $0 }
-        .help(words.tooltip)
-        .accessibilityLabel("Commit Identity")
-        .accessibilityValue(words.spoken)
-        // Over the line, since the message box is near the window's bottom.
-        .cardPopover(isPresented: $isEditing, placement: .above, takesKeys: true) {
-            IdentityPopover(repository: repository, list: list) { isEditing = false }
-        }
-    }
-
-    private func line(showsSigningWords: Bool) -> some View {
-        HStack(spacing: 6) {
-            Icon.user.image
-                .font(.system(size: 12 / 1.128, weight: .medium))
-                .foregroundStyle(tint)
-            who
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer(minLength: 8)
-            HStack(spacing: 4) {
-                (identity.signs ? Icon.shield : Icon.shieldOff).image
-                    .font(.system(size: 12 / 1.128, weight: .medium))
-                if showsSigningWords {
-                    Text(identity.signs ? "Signed" : "Not signed")
-                }
-            }
-            .fixedSize()
-        }
-    }
-
-    /// The person's color: the email's tint for someone other than the global
-    /// identity, as in the title row, and otherwise the line's gray.
-    private var tint: AnyShapeStyle {
-        guard isSomeoneElse, let tint = IdentityTint.color(for: identity) else { return AnyShapeStyle(.secondary) }
-        return AnyShapeStyle(tint)
-    }
-
-    /// The name, in ink for someone other than the global identity, then the
-    /// email in the line's gray. It's built as an attributed string, since a
-    /// localized string would take the email in angle brackets for a link.
-    private var who: Text {
-        var words = AttributedString()
-        if let name = identity.shownName {
-            var styled = AttributedString(name + " ")
-            styled.font = .system(size: 12, weight: .medium)
-            if isSomeoneElse { styled.foregroundColor = .primary }
-            words += styled
-        }
-        if let email = identity.shownEmail {
-            words += AttributedString("<\(email)>")
-        }
-        return Text(words)
     }
 }
 

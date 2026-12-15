@@ -5,10 +5,13 @@ import GitRunner
 enum RefsLoader {
     /// - Parameter directory: The worktree whose `HEAD` and current branch
     ///   to read, or the git directory for the main worktree's.
+    /// - Parameter listsWorktrees: Whether to list the worktrees as well, with
+    ///   the commits that those on no branch are on, as history shows them
+    ///   (decision 176).
     /// - Parameter priority: Lower when nobody is waiting for the refs, as in
     ///   upkeep that runs alongside loading history.
     @concurrent
-    static func load(git: Git, in directory: String, priority: GitCommand.Priority = .normal) async throws -> RefList {
+    static func load(git: Git, in directory: String, listsWorktrees: Bool = false, priority: GitCommand.Priority = .normal) async throws -> RefList {
         // for-each-ref names every ref and marks the current branch, and
         // show-ref gives HEAD and what annotated tags lead to, without
         // reading any objects. show-ref exits with status 1 when there's
@@ -24,6 +27,7 @@ enum RefsLoader {
         tags.successStatuses = [0, 1]
         tags.priority = priority
         async let tagOutput = git.run(tags)
+        async let worktrees = listsWorktrees ? worktrees(git: git, in: directory, priority: priority) : []
 
         let listed: RefListParser.Result
         do {
@@ -54,6 +58,24 @@ enum RefsLoader {
             let name = try await git.text(head)
             unbornBranch = name.isEmpty ? nil : name
         }
-        return RefList(refs: refs, currentBranch: listed.currentBranch, head: shown.head, unbornBranch: unbornBranch)
+        var detachedHeads: [String: ObjectID] = [:]
+        for worktree in await worktrees where worktree.branch == nil { detachedHeads[worktree.path] = worktree.head }
+        return RefList(
+            refs: refs,
+            currentBranch: listed.currentBranch,
+            head: shown.head,
+            unbornBranch: unbornBranch,
+            worktrees: await worktrees.map(\.path),
+            detachedHeads: detachedHeads
+        )
+    }
+
+    /// The worktrees that have files. A list git can't give has none, since
+    /// history is still right about everything the refs lead to.
+    private static func worktrees(git: Git, in directory: String, priority: GitCommand.Priority) async -> [Worktree] {
+        var command = GitCommand(WorktreeListParser.arguments, in: directory)
+        command.priority = priority
+        guard let output = try? await git.run(command).output, let worktrees = try? WorktreeListParser.parse(output) else { return [] }
+        return worktrees.filter { !$0.isBare && !$0.isPrunable }
     }
 }

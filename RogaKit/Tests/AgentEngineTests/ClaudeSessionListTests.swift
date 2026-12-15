@@ -70,4 +70,13 @@ struct ClaudeSessionListTests {
         let empty = try FakeAgent.script("echo '[]'", named: "empty", in: folder)
         #expect(await ClaudeSessionList.list(executable: empty, programs: FakeAgent.programs) == [])
     }
+
+    @Test func findsWhereEachSessionsStatusIsWritten() {
+        #expect(ClaudeSessionList.sessionsFolder(environment: ["HOME": "/Users/sam"]) == "/Users/sam/.claude/sessions")
+        #expect(ClaudeSessionList.sessionsFolder(environment: ["HOME": "/Users/sam", "CLAUDE_CONFIG_DIR": "/work/claude"]) == "/work/claude/sessions")
+        #expect(ClaudeSessionList.sessionsFolder(environment: ["HOME": "/Users/sam", "CLAUDE_CONFIG_DIR": ""]) == "/Users/sam/.claude/sessions")
+        #expect(ClaudeSessionList.process(ofSessionFile: "/Users/sam/.claude/sessions/32462.json") == 32462)
+        #expect(ClaudeSessionList.process(ofSessionFile: "/Users/sam/.claude/sessions/32462.44b5d7.key") == nil)
+        #expect(ClaudeSessionList.process(ofSessionFile: "/Users/sam/.claude/sessions") == nil)
+    }
 }

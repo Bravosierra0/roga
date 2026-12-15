@@ -161,6 +161,13 @@ public struct LaneLayout: Sendable {
     private var cutEnds: [(row: Int, column: Int)] = []
     private var firstCutEnd = 0
 
+    /// The row a commit is in, or nil when it isn't laid out yet or isn't in
+    /// history.
+    public func row(of commit: Position) -> Int? {
+        let row = Int(rowOf[Int(commit)])
+        return row >= 0 && row < rows.count ? row : nil
+    }
+
     /// Prepares to lay out rows of commits from `graph`.
     public init(graph: CommitGraph) {
         self.graph = graph

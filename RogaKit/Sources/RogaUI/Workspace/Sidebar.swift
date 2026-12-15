@@ -41,8 +41,8 @@ struct Sidebar: View {
     /// The groups that are collapsed, one to a line. Like how the list is
     /// grouped and sorted, it's one setting for every window.
     @AppStorage(SidebarSettings.collapsedGroups) private var collapsedGroups = ""
-    /// Whether linked worktrees have rows, which the tabs along the top of the
-    /// window make optional (decision 95). It's one setting for every window too.
+    /// Whether linked worktrees have rows, which history's rows and the menu on
+    /// the repository's name make optional (decisions 95 and 176). It's one setting for every window too.
     @AppStorage(SidebarSettings.showsWorktrees) private var showsWorktrees = SidebarSettings.showsWorktreesByDefault
     /// The worktree this window showed last in each repository, by the
     /// repository's git directory, which a repository's row goes back to while
@@ -323,7 +323,7 @@ struct Sidebar: View {
             .modifier(newWorktreePopover(on: row, from: worktree, in: repository))
             .id(row)
         case .hiddenWorktrees(let repository, let title, _, let uncommittedFiles, let hasConflicts, let statusFailures):
-            HiddenWorktreesRow(title: title, uncommittedFiles: uncommittedFiles, hasConflicts: hasConflicts, statusFailure: .hidden(statusFailures), agents: agents(of: item), isJJ: repository.worktrees.first?.jjWorkspace != nil) {
+            HiddenWorktreesRow(title: title, uncommittedFiles: uncommittedFiles, hasConflicts: hasConflicts, statusFailure: .hidden(statusFailures), agents: agents(of: item)) {
                 isFocused = true
                 list.setExpanded(true, repository)
             }
@@ -1020,7 +1020,7 @@ private struct RepositoryRow: View {
         .accessibilityElement(children: isRenaming ? .contain : .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(
-            [detail, cloning?.spoken, linkedWorktreesDescription, unfinished?.title, agent?.description, uncommittedFilesDescription(ownUncommittedFiles, hasConflicts: ownHasConflicts), ownStatusFailure?.spoken, identity.map(IdentityWords.spoken), linkedWorktrees > 0 && !standsForWorktrees ? (repository.isExpanded ? "Expanded" : "Collapsed") : nil, problem]
+            [detail, cloning?.spoken, linkedWorktreesDescription, unfinished?.title, agent?.description, changedFilesDescription(ownUncommittedFiles, hasConflicts: ownHasConflicts), ownStatusFailure?.spoken, identity.map(IdentityWords.spoken), linkedWorktrees > 0 && !standsForWorktrees ? (repository.isExpanded ? "Expanded" : "Collapsed") : nil, problem]
                 .compactMap(\.self)
                 .joined(separator: ", ")
         )
@@ -1291,7 +1291,7 @@ private struct WorktreeRow: View {
         .help(worktree.path)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(worktree.title)
-        .accessibilityValue([subtitle, unfinished?.title, agent?.description, worktree.isLocked ? "Locked" : nil, uncommittedFilesDescription(uncommittedFiles, hasConflicts: hasConflicts, isJJ: worktree.jjWorkspace != nil), statusFailure?.spoken].compactMap(\.self).joined(separator: ", "))
+        .accessibilityValue([subtitle, unfinished?.title, agent?.description, worktree.isLocked ? "Locked" : nil, changedFilesDescription(uncommittedFiles, hasConflicts: hasConflicts), statusFailure?.spoken].compactMap(\.self).joined(separator: ", "))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(.default) {
             if canSelect { select() }
@@ -1337,7 +1337,6 @@ private struct HiddenWorktreesRow: View {
     let hasConflicts: Bool
     let statusFailure: StatusFailureNote?
     let agents: RowAgents?
-    let isJJ: Bool
     let show: () -> Void
 
     var body: some View {
@@ -1355,7 +1354,7 @@ private struct HiddenWorktreesRow: View {
         .overlay { WorktreeConnector(isLast: true) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue([agent?.description, uncommittedFilesDescription(uncommittedFiles, hasConflicts: hasConflicts, isJJ: isJJ), statusFailure?.spoken].compactMap(\.self).joined(separator: ", "))
+        .accessibilityValue([agent?.description, changedFilesDescription(uncommittedFiles, hasConflicts: hasConflicts), statusFailure?.spoken].compactMap(\.self).joined(separator: ", "))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(.default, show)
     }
@@ -1380,8 +1379,7 @@ struct SidebarToggle: View {
 
 /// Whether a window shows its sidebar. The sidebar is Roga's own column
 /// rather than macOS's split view, which macOS 26 floats as a panel of glass
-/// under the title bar (decision 170). Like the refs panel, it shows and hides
-/// at once.
+/// under the title bar (decision 170). It shows and hides at once.
 struct SidebarVisibility: Equatable {
     var isShown = true
 
@@ -1396,11 +1394,13 @@ struct SidebarVisibility: Equatable {
 }
 
 /// How wide the sidebar is: 312 points at first, and dragged anywhere from 256
-/// to 560. It's one setting for every window, as the refs panel's width is.
+/// to 560. It's one setting for every window.
 enum SidebarWidth {
     static let minimum = 256.0
     static let ideal = 312.0
     static let maximum = 560.0
+    /// The narrowest the rest of the window gets beside it.
+    static let minimumBeside = 400.0
     static let key = "sidebarWidth"
 
     /// The width the sidebar starts at before it's ever dragged: the one macOS's
@@ -1623,13 +1623,13 @@ struct StatusFailureNote: Equatable {
     var spoken: String
 
     static func worktree(_ message: String?) -> Self? {
-        message.map { Self(help: "\(RepositoryModel.statusFailureTitle): \($0)", spoken: "can't list uncommitted files") }
+        message.map { Self(help: "\(RepositoryModel.statusFailureTitle): \($0)", spoken: "can't list changed files") }
     }
 
     static func hidden(_ count: Int) -> Self? {
         guard count > 0 else { return nil }
         let which = count == 1 ? "1 of these worktrees" : "\(count) of these worktrees"
-        return Self(help: "\(RepositoryModel.statusFailureTitle) in \(which).", spoken: "can't list uncommitted files in \(which)")
+        return Self(help: "\(RepositoryModel.statusFailureTitle) in \(which).", spoken: "can't list changed files in \(which)")
     }
 }
 
@@ -1750,16 +1750,8 @@ nonisolated struct WholeMinutes: TimelineSchedule, Equatable {
     }
 }
 
-/// - Parameter isJJ: Whether they're a jj workspace's, whose files are the
-///   working copy's changes, which jj has already recorded (decision 143).
-private func uncommittedFilesDescription(_ count: Int, hasConflicts: Bool = false, isJJ: Bool = false) -> String? {
-    let conflicts = hasConflicts ? ", with conflicts" : ""
-    let kind = isJJ ? "changed" : "uncommitted"
-    return switch count {
-    case 0: nil
-    case 1: "1 \(kind) file\(conflicts)"
-    default: "\(count) \(kind) files\(conflicts)"
-    }
+private func changedFilesDescription(_ count: Int, hasConflicts: Bool = false) -> String? {
+    count == 0 ? nil : RepositoryModel.filesTitle(count) + (hasConflicts ? ", with conflicts" : "")
 }
 
 func reveal(_ path: String) {
@@ -1774,8 +1766,13 @@ extension Worktree {
         if isBare { return "bare repository" }
         if let jjWorkspace { return jjWorkspace }
         if let branch { return Ref.shortName(branch) }
-        if let head { return "detached at " + head.hex.prefix(8) }
+        if let head { return Self.title(detachedAt: head) }
         return "HEAD"
+    }
+
+    /// What a worktree on no branch is called, by the commit it's on.
+    static func title(detachedAt head: ObjectID) -> String {
+        "detached at " + head.hex.prefix(8)
     }
 
     /// What its row in the sidebar says: its title, or a jj workspace's name

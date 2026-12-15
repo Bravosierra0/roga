@@ -3,7 +3,7 @@ import IconUI
 import MenuUI
 import SwiftUI
 
-/// What the chevron beside Generate, Resolve and Fix opens: which agent runs,
+/// What the chevron beside Describe, Resolve and Fix opens: which agent runs,
 /// with which model and effort, and the exact command the job runs
 /// (decisions 41 and 91).
 ///
@@ -18,7 +18,7 @@ import SwiftUI
 /// are (decision 29), with the job's command along its bottom edge.
 ///
 /// Every pick is stored as it's made: the agent is the default agent of
-/// Settings › Agents, which Generate, Resolve and Fix all run, and the model
+/// Settings › Agents, which Describe, Resolve and Fix all run, and the model
 /// and effort are the ones on that agent's page (decision 89). It has no button
 /// of its own to run anything: the button it hangs from runs what's picked,
 /// and says which agent.

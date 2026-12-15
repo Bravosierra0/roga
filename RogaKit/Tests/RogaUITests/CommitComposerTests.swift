@@ -73,6 +73,65 @@ struct CommitComposerTests {
         (files ?? []).map(\.path)
     }
 
+    // MARK: Showing the box
+
+    @Test func theBoxShowsOnlyWhileTheChangesAreSelected() async throws {
+        let work = try await worktree()
+        try write("changed\n", to: "README.md", in: work.path)
+        try await open(work)
+        #expect(work.model.showsMessageBox)
+        work.model.selectRow(1)
+        await settled(work)
+        #expect(!work.model.showsMessageBox)
+        #expect(work.model.hasChangesWaiting)
+    }
+
+    @Test func nothingWaitsInACleanWorktree() async throws {
+        let work = try await worktree()
+        await work.model.appear()
+        await settled(work)
+        #expect(!work.model.showsMessageBox)
+        #expect(!work.model.hasChangesWaiting)
+    }
+
+    @Test func writingAMessageGoesBackToTheChangesWithTheKeyboardInIt() async throws {
+        let work = try await worktree()
+        try write("changed\n", to: "README.md", in: work.path)
+        try await open(work)
+        work.composer.message = "Half a thought"
+        work.model.selectRow(1)
+        await settled(work)
+
+        work.model.writeMessage()
+        #expect(work.changes.isSelected)
+        // For the box to take it as it shows.
+        #expect(work.composer.takesFocusAsItShows)
+        #expect(work.composer.message == "Half a thought")
+
+        await settled(work)
+        work.composer.takesFocusAsItShows = false
+        let requests = work.composer.focusRequests
+        work.model.writeMessage()
+        #expect(work.composer.focusRequests == requests + 1)
+        #expect(!work.composer.takesFocusAsItShows)
+    }
+
+    @Test func writingAMessageFromBlameGoesToTheDiffAndTheMessage() async throws {
+        let work = try await worktree()
+        try write("changed\n", to: "README.md", in: work.path)
+        try await open(work)
+        work.model.showHistory(ofFile: "README.md", showing: .blame)
+        await settled(work)
+        #expect(work.model.showsBlame)
+
+        work.model.writeMessage()
+        #expect(!work.model.showsBlame)
+        #expect(work.composer.takesFocusAsItShows)
+        await settled(work)
+        #expect(work.changes.isSelected)
+        #expect(work.model.showsMessageBox)
+    }
+
     // MARK: Staging
 
     @Test func stagingMovesTheFileAtOnceAndGoesToTheNext() async throws {
@@ -90,7 +149,8 @@ struct CommitComposerTests {
         #expect(paths(work.changes.loaded?.unstaged) == [])
         #expect(work.model.selectedFile.file?.path == "a-new.txt")
         #expect(work.model.selectedFile.group == .untracked)
-        #expect(work.model.rowContent(0).subject?.contains("1 staged") == true)
+        // The row for all of it says the same, staged or not.
+        #expect(work.model.rowContent(0).subject == "3 changed files")
 
         await settled(work)
         let status = try await work.model.session.status(in: work.path)
@@ -198,26 +258,27 @@ struct CommitComposerTests {
         await settled(work)
     }
 
-    @Test func anOrdinaryCommitHasNoChip() async throws {
+    @Test func anOrdinaryCommitIsANewOne() async throws {
         let work = try await worktree()
         try write("changed\n", to: "README.md", in: work.path)
         try await open(work)
-        // The branch row at the top of the window names the branch.
-        #expect(work.composer.chip == nil)
+        #expect(work.composer.kind == .new)
+        #expect(work.composer.kind?.title == "New commit")
+        #expect(work.composer.kind?.shortTitle == "New")
         #expect(work.composer.note == nil)
         #expect(work.composer.hasMoreWaysToCommit)
     }
 
-    @Test func aDetachedHeadSaysSoInAChip() async throws {
+    @Test func aDetachedHeadSaysNoBranchWillHaveTheCommit() async throws {
         let work = try await worktree()
         try await git("switch", "--quiet", "--detach", in: work.path)
         try write("changed\n", to: "README.md", in: work.path)
         try await open(work)
-        #expect(work.composer.chip == CommitComposer.Chip(kind: .detached, lead: "Detached", subject: "HEAD"))
+        #expect(work.composer.kind == .new)
         #expect(work.composer.note != nil)
     }
 
-    @Test func aNewRepositorysFirstCommitNamesItsBranch() async throws {
+    @Test func aNewRepositorysFirstCommitHasNothingToAmend() async throws {
         let path = try makeTemporaryFolder() + "/empty"
         try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
         try await git("init", "--quiet", "--initial-branch=main", in: path)
@@ -225,18 +286,71 @@ struct CommitComposerTests {
         let work = try await worktree(at: path)
         try await open(work)
         // HEAD names a branch with no commits, which isn't a detached HEAD.
-        #expect(work.composer.chip == CommitComposer.Chip(kind: .firstCommit, lead: "First commit on", subject: "main"))
+        #expect(work.composer.kind == .first)
         #expect(work.composer.note == nil)
     }
 
-    @Test func anOrphanBranchsFirstCommitNamesIt() async throws {
+    @Test func neitherDoesAnOrphanBranchs() async throws {
         let work = try await worktree()
         try await git("switch", "--quiet", "--orphan", "fresh", in: work.path)
         try write("new\n", to: "new.txt", in: work.path)
         try await open(work)
-        #expect(work.composer.chip == CommitComposer.Chip(kind: .firstCommit, lead: "First commit on", subject: "fresh"))
+        #expect(work.composer.kind == .first)
         #expect(work.composer.note == nil)
         #expect(!work.composer.canAmend)
+    }
+
+    /// The message's place says which files it's for, which a narrow row
+    /// leaves out of Commit's words.
+    @Test func theEmptyBoxSaysWhichFilesItsMessageIsFor() async throws {
+        let work = try await worktree()
+        try write("changed\n", to: "README.md", in: work.path)
+        try write("new\n", to: "new.txt", in: work.path)
+        #expect(work.composer.placeholder == "Message")
+        try await open(work)
+        #expect(work.composer.placeholder == "Describe the changes in 2 files")
+        work.changes.toggleSelectedFile()
+        #expect(work.composer.placeholder == "Describe the changes in 1 staged file")
+        work.changes.toggleSelectedFile()
+        #expect(work.composer.placeholder == "Describe the changes in 2 staged files")
+        work.composer.setAmending(true)
+        #expect(work.composer.placeholder == "Message")
+        await work.composer.readingMessage?.value
+        await settled(work)
+    }
+
+    /// The row's count has every file once and the lines of all of them, and
+    /// its menu stages and unstages all of them, whatever a filter hides.
+    @Test func theRowsCountIsOfEverythingUncommitted() async throws {
+        let work = try await worktree()
+        #expect(work.composer.changeCount == nil)
+        try write("staged\n", to: "README.md", in: work.path)
+        try await git("add", "README.md", in: work.path)
+        try write("staged\nand not\n", to: "README.md", in: work.path)
+        try write("new\n", to: "new.txt", in: work.path)
+        try await open(work)
+        #expect(work.changes.loaded?.staged.count == 1)
+        let count = try #require(work.composer.changeCount)
+        #expect(count.files == 2)
+        let lines = WorktreeChanges.Group.allCases.flatMap { work.changes.loaded?[$0] ?? [] }.compactMap(\.lines)
+        #expect(count.added == lines.reduce(0) { $0 + $1.added })
+        #expect(count.removed == lines.reduce(0) { $0 + $1.removed })
+        #expect(work.changes.loaded?.untracked.map(\.lines) == [DiffFile.LineCounts(added: 1, removed: 0)])
+
+        work.changes.fileList.filter = "nothing has this name"
+        work.changes.stageEverything()
+        #expect(work.changes.loaded?.staged.map(\.path) == ["README.md", "new.txt"])
+        #expect(work.changes.loaded?.unstaged.isEmpty == true)
+        #expect(work.changes.loaded?.untracked.isEmpty == true)
+        // Staging a new file changes nothing about how much is uncommitted.
+        #expect(work.composer.changeCount == count)
+        await settled(work)
+        #expect(work.composer.changeCount?.files == 2)
+        #expect(try await git("diff", "--cached", "--name-only", in: work.path) == "README.md\nnew.txt")
+        work.changes.unstageEverything()
+        #expect(work.changes.loaded?.staged.isEmpty == true)
+        await settled(work)
+        #expect(try await git("diff", "--cached", "--name-only", in: work.path).isEmpty)
     }
 
     @Test func aNarrowRowSaysOnlyTheVerb() {
@@ -256,10 +370,11 @@ struct CommitComposerTests {
         let work = try await worktree()
         try write("changed\n", to: "README.md", in: work.path)
         try await open(work)
-        // With nothing written, Commit can't run, but Amend can.
+        // With nothing written, neither Commit nor Commit and Push can run,
+        // but Amend can, from the row's own menu.
         #expect(!work.composer.action.isEnabled)
         #expect(work.composer.canToggleAmend)
-        #expect(work.composer.canChooseMoreWaysToCommit)
+        #expect(!work.composer.canChooseMoreWaysToCommit)
         work.composer.message = "A message"
         #expect(work.composer.canChooseMoreWaysToCommit)
         // While it commits, nothing in the menu can run.
@@ -410,10 +525,12 @@ struct CommitComposerTests {
         work.composer.setAmending(true)
         await work.composer.readingMessage?.value
         #expect(work.composer.message.hasPrefix(subject))
-        #expect(work.composer.chip?.kind == .amend)
-        #expect(work.composer.chip?.lead == "Amending")
+        let head = String(try await git("rev-parse", "HEAD", in: work.path).prefix(8))
+        #expect(work.composer.kind == .amend(head))
+        #expect(work.composer.kind?.title == "Amend \(head)")
         #expect(work.composer.action.title == "Amend Commit")
         work.composer.setAmending(false)
+        #expect(work.composer.kind == .new)
         #expect(work.composer.message == "My draft")
     }
 
@@ -569,7 +686,7 @@ struct CommitComposerTests {
         #expect(!work.composer.message.contains("#"))
         #expect(work.composer.action == .init(title: "1 Conflict Left", isEnabled: false))
         #expect(!work.composer.canAmend)
-        #expect(work.composer.chip?.kind == .merge)
+        #expect(work.composer.kind == nil)
         // Neither Commit and Push nor Amend can run, so Commit has no chevron.
         #expect(!work.composer.hasMoreWaysToCommit)
 

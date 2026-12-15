@@ -8,8 +8,8 @@ import Testing
 @Suite(.timeLimit(.minutes(1)))
 struct CommitMessageCommandTests {
     let instructions = CommitMessagePrompt.rules + "\n\nBe brief."
-    let task = "Write the commit message for the staged changes in the diff block."
-    let draftTask = "Write the commit message for the staged changes in the diff block, starting from the author's draft in the draft block."
+    let task = "Write the commit message for the changes in the diff block."
+    let draftTask = "Write the commit message for the changes in the diff block, starting from the author's draft in the draft block."
 
     @Test func asksClaudeCodeWithItsOwnDefaults() {
         let agent = CommitMessageAgent(kind: .claude, executable: "/Users/ana/.local/bin/claude")

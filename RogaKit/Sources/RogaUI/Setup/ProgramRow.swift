@@ -197,7 +197,7 @@ extension EnvironmentValues {
 
 /// The button at the right of a program's row, which says where the copy in
 /// use is from and opens the popover of every copy, as the chevron beside
-/// Generate opens the agents' (decision 101).
+/// Describe opens the agents' (decision 101).
 struct ProgramSelect: View {
     let title: String
     let picker: ProgramPicker

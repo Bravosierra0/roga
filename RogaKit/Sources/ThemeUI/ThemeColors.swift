@@ -39,7 +39,7 @@ public struct ThemeColor: Sendable {
 /// The colors of one remote, which a branch takes when its upstream is on that
 /// remote, and a remote's own branches take (decision 134).
 public struct RemoteColor: Sendable {
-    /// Its clouds, a branch's icon in the refs panel, the edge of an outlined
+    /// Its clouds, a branch's icon in the refs card, the edge of an outlined
     /// badge and the ring around the commit `HEAD` is on.
     public let mark: ThemeColor
     /// The name on an outlined badge, deep enough to read as text.

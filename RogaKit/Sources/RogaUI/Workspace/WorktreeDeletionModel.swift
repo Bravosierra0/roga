@@ -125,7 +125,7 @@ final class WorktreeDeletionModel {
     }
 
     /// What's gone and what's left, after the worktree went and something after it
-    /// didn't. Each thing that's left can still be deleted from the refs panel.
+    /// didn't. Each thing that's left can still be deleted from the refs card.
     private static func failure(_ deletion: WorktreeDeletion, stoppedBy stopped: WorktreeDeletion.Stopped) -> Failure {
         switch stopped.step {
         case .branch:
@@ -153,7 +153,7 @@ final class WorktreeDeletionModel {
                 summary: deletion.branch == nil ? "The worktree was deleted. The remote branch \(name) could not be deleted." : "The worktree and local branch were deleted. The remote branch \(name) could not be deleted.",
                 command: deletion.remoteBranch?.arguments,
                 said: stopped.message,
-                note: "To try again, use Delete from Remote… in the refs panel."
+                note: "To try again, choose Delete… from its commit's menu in history."
             )
         }
     }

@@ -2,7 +2,7 @@
 /// (decision 134). origin comes first, because it's the remote a clone starts
 /// with and the one most branches track, and the rest follow from A to Z, so a
 /// remote keeps its color for as long as no other remote is added ahead of it.
-/// Every place that colors a branch by its remote, history and the refs panel
+/// Every place that colors a branch by its remote, history and the refs card
 /// among them, goes by the same order, so a remote's branches match wherever
 /// they show.
 public struct RemoteOrder: Sendable, Hashable {
@@ -24,7 +24,7 @@ public struct RemoteOrder: Sendable, Hashable {
     }
 
     /// The remotes named by the configuration, and any that only have branches
-    /// left from before they were removed, as the refs panel lists them.
+    /// left from before they were removed, as the refs card lists them.
     ///
     /// - Parameters:
     ///   - configured: The names of the configured remotes.
@@ -46,7 +46,7 @@ public struct RemoteOrder: Sendable, Hashable {
 
     /// The remote a remote branch is on, by the branch's full name, such as
     /// `origin` for `refs/remotes/origin/tm/fix`. A remote's name can have
-    /// slashes in it, so the longest one that fits wins, as in the refs panel.
+    /// slashes in it, so the longest one that fits wins, as in the refs card.
     public func remote(ofRemoteBranch name: String) -> String? {
         guard name.hasPrefix(Ref.remoteBranchPrefix) else { return nil }
         return RemoteDetails.remoteName(of: Ref.shortName(name), amongLongestFirst: longestFirst)

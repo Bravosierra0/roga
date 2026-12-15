@@ -27,7 +27,7 @@ struct RemoteOrderTests {
     }
 
     /// A remote that was removed but has branches left takes a color too, as
-    /// the refs panel lists it.
+    /// the refs card lists it.
     @Test func aRemoteWithBranchesLeftTakesAColor() {
         let refs = [
             Ref(name: "refs/heads/main", target: commit, upstream: "refs/remotes/origin/main"),

@@ -63,6 +63,11 @@ final class RepositoryModel {
         case failed(String)
     }
 
+    /// The most rows there are before the first commit beside the review, where
+    /// history is as tall as the window, and over it, where it's short.
+    static let mostTopRows = 6
+    static let mostTopRowsWhenShort = 3
+
     /// How many commits it takes for loading history without commit-graph
     /// files to be slow enough to mention. Linux's 1.5 million take about 21
     /// seconds, so this many take about 0.7.
@@ -84,16 +89,16 @@ final class RepositoryModel {
     let selectedCommit: SelectedCommit
     /// The worktree's uncommitted changes, when their row is selected.
     let selectedChanges: SelectedChanges
-    /// What the refs panel lists.
+    /// What the refs card lists.
     let refs: RefsModel
     /// The branch in the title row, and what can be done with it.
     let branch: BranchModel
     /// Asking an agent about something git refused (decision 63).
     let gitFix: GitFixModel
-    /// Goes up when the refs panel should read its lists again, if it's showing.
+    /// Goes up when the refs card should read its lists again, if it's showing.
     private(set) var refsChecks = 0
     /// Goes up whenever the worktree has been looked at again, whether its refs
-    /// moved or only its files changed. The refs panel reads the worktree's
+    /// moved or only its files changed. The refs card reads the worktree's
     /// submodules again then, if it's showing, because how a submodule stands
     /// changes with either (decision 75).
     private(set) var worktreeLooks = 0
@@ -129,7 +134,9 @@ final class RepositoryModel {
     /// The row a blame should scroll to the top of its view when the version
     /// that's about to be selected shows.
     @ObservationIgnored private var nextBlameTopRow: Int?
-    private(set) var selectedRows = IndexSet()
+    private(set) var selectedRows = IndexSet() {
+        didSet { if !selectedRows.isEmpty { selectsOnOpening = false } }
+    }
     /// The commit history marks while the panels show what it's the base of, such
     /// as a branch's merge base or the commit a stash was made on, and what the
     /// mark says.
@@ -152,6 +159,8 @@ final class RepositoryModel {
     @ObservationIgnored private var loaded: LoadRequest?
     /// The rows the commit list has in view, which it says while it's showing.
     @ObservationIgnored var rowsInView: () -> Range<Int> = { 0..<0 }
+    /// Scrolls the list until a row shows, which the list does.
+    @ObservationIgnored var revealRow: (Int) -> Void = { _ in }
     /// The text of commits the list has drawn, by commit. A commit's message
     /// never changes, so the text stays when history loads again, and the rows
     /// that were showing have theirs at once.
@@ -202,7 +211,7 @@ final class RepositoryModel {
     @ObservationIgnored private var markedPosition: CommitGraph.Position?
     /// What branches are reviewed against: the main branch and its upstream, by
     /// their full names, and the main branch's short name. It's observed, so that
-    /// the refs panel's buttons show once history knows the main branch.
+    /// the refs card's buttons show once history knows the main branch.
     private var reviewMain: (refs: [String], title: String)?
     /// Reading what's needed for a review or a stash, which selecting something
     /// else cancels.
@@ -215,7 +224,7 @@ final class RepositoryModel {
     @ObservationIgnored private let reportUncommittedFiles: (_ count: Int, _ failure: String?) -> Void
     /// Whether the worktree is a bare repository's entry, which has no files,
     /// so there's nothing to list.
-    @ObservationIgnored private let isBare: Bool
+    @ObservationIgnored let isBare: Bool
     /// Whether the worktree is a jj workspace (decision 141). git's commands
     /// that move `HEAD`, write the index or commit there would each leave jj
     /// something to clean up, so Roga offers none of them until it can run jj
@@ -401,11 +410,36 @@ final class RepositoryModel {
     /// Says that the worktree is on another branch, or the repository has a new
     /// worktree, because of something Roga did, and returns once the sidebar knows.
     @ObservationIgnored private let reportBranchChange: () async -> Void
-    /// The line from the row for uncommitted changes down to `HEAD`.
-    @ObservationIgnored private var workingTreeLine: WorkingTreeLine?
+    /// What's going on in each of the repository's worktrees, this one
+    /// included, in the order git lists them, as the window last said
+    /// (decision 176).
+    var liveWorktrees: [LiveWorktree] = []
+    /// The rows before the first commit.
+    @ObservationIgnored var topRows: [TopRow] = []
+    /// Their lines down to the commits.
+    @ObservationIgnored var topLines = WorkingTreeLines()
+    /// The most rows there are before the first commit, until someone asks for
+    /// them all.
+    @ObservationIgnored var topRowLimit = RepositoryModel.mostTopRows {
+        didSet { if topRowLimit != oldValue { updateTopRows() } }
+    }
+    /// Whether every worktree with something going on has a row, however many
+    /// those are.
+    @ObservationIgnored var showsAllTopRows = false
+    /// The worktrees someone has opened from their rows, which stay when there
+    /// are too many.
+    @ObservationIgnored var openedWorktrees: Set<String> = []
+    /// Whether this worktree's row stays although nothing's going on there any
+    /// more, because someone is looking at it.
+    @ObservationIgnored var holdsOwnRow = false
     /// Whether the row for uncommitted changes should be selected once it's there,
     /// as after undoing a commit that left no row behind.
     @ObservationIgnored private var selectsChangesWhenTheyShow = false
+    /// Whether the row for uncommitted changes, or the commit `HEAD` is on, is
+    /// selected once history has loaded, because the window is showing the
+    /// worktree for the first time. Selecting a row before then, or taking
+    /// another worktree's history, which selects one, leaves it at that.
+    @ObservationIgnored private var selectsOnOpening = true
     /// The check that Roga becoming active started, which a newer one replaces.
     @ObservationIgnored private(set) var check: Task<Void, Never>?
     /// What changed on disk that the next look reads.
@@ -450,7 +484,7 @@ final class RepositoryModel {
     private(set) var remoteNames: [String] = []
     /// The order the remotes take colors in, which history's badges and the
     /// ring around `HEAD` go by (decision 134). It's the remotes named so far
-    /// and any that only have branches left, as the refs panel has them.
+    /// and any that only have branches left, as the refs card has them.
     @ObservationIgnored private(set) var remoteOrder = RemoteOrder([String]()) {
         didSet {
             if remoteOrder != branch.remoteOrder { branch.remoteOrder = remoteOrder }
@@ -527,6 +561,8 @@ final class RepositoryModel {
         composer.jjFix = { [weak self] in self?.jjFix }
         composer.squashFix = { [weak self] in self?.squashFix() }
         composer.cancelResolving = { [weak self] in self?.cancelResolving() }
+        composer.canStash = { [weak self] in self?.canStash ?? false }
+        composer.stash = { [weak self] in self?.stashChanges() }
         selectedChanges.jjWorkspaceIsStale = { [weak self] in self?.workspaceIsStale ?? false }
         selectedChanges.jjFixTarget = { [weak self] in self?.resolvingChange?.letters }
         selectedChanges.jjMessage = { [weak composer] in
@@ -574,7 +610,7 @@ final class RepositoryModel {
         branch.showConflicts = { [weak self] in
             guard let self, hasWorkingTreeRow else { return }
             if !showsWorkingTreeRow { leaveFileScope() }
-            selectRow(0)
+            selectWorkingTreeRow()
             // When the row was selected already, another file may be showing.
             // Otherwise this waits for the files, and the first one is a conflict.
             selectedChanges.selectFirstFile()
@@ -683,7 +719,7 @@ final class RepositoryModel {
     func goToChanges() {
         guard hasWorkingTreeRow else { return }
         if !showsWorkingTreeRow { leaveFileScope() }
-        selectRow(0)
+        selectWorkingTreeRow()
         selectedChanges.askForFocus()
     }
 
@@ -760,9 +796,26 @@ final class RepositoryModel {
             async let branchStatus: Void = branch.refresh()
             await load()
             await status
+            selectOnOpening()
             await branchStatus
         }
         if !Task.isCancelled { branch.fetchByItself() }
+    }
+
+    /// Selects the row for uncommitted changes the first time the worktree
+    /// shows, or with none, the commit `HEAD` is on, as going from one worktree
+    /// to another does. It waits until history has loaded, so that reading the
+    /// files or the commit doesn't hold up the graph, which takes about a
+    /// second for all of Linux. A commit selected meanwhile stays (decision 177).
+    private func selectOnOpening() {
+        guard selectsOnOpening, !Task.isCancelled, loaded == loadRequest else { return }
+        selectsOnOpening = false
+        guard selectedCommit.subject == nil, !selectedChanges.isSelected else { return }
+        if let row = workingTreeRow {
+            selectRow(row)
+        } else if let head = history?.refs.head {
+            select(commit: head)
+        }
     }
 
     /// Fetches, if it's been long enough, because Roga became active (decision
@@ -850,7 +903,7 @@ final class RepositoryModel {
         checkOut(ref: name, showWorktree: showWorktree)
     }
 
-    /// Checks out a branch by its full name, as its badge does. The refs panel's
+    /// Checks out a branch by its full name, as its badge does. The refs card's
     /// rows come here, since they have no badge. In a jj workspace, it starts a
     /// new change where the bookmark is (decision 149).
     func checkOut(ref name: String, showWorktree: @escaping (String, ObjectID?) -> Void) {
@@ -1068,8 +1121,9 @@ final class RepositoryModel {
 
     // MARK: Resetting, checking out and cherry-picking from a menu
 
-    /// Finds out what moving the branch to a commit would come to, and asks how far
-    /// to go. It always asks, because that's where the choice is (decision 33).
+    /// Finds out what moving the branch to a commit would come to, and asks
+    /// whether to keep the changes. It always asks, because that's where the
+    /// choice is (decision 33).
     func askToReset(to id: ObjectID, subject: String?) {
         guard canChangeHistory else { return }
         preparingAction = Task {
@@ -1318,9 +1372,9 @@ final class RepositoryModel {
         composer.worktreeIsPartway(through: stopped)
         selectedChanges.refresh()
         worktreeLooks += 1
-        // The refs panel reads the submodules while it's showing. One that's
-        // showing in the panels has to follow whether or not the refs panel
-        // is there, as it isn't while the panels are maximized.
+        // The refs card reads the submodules while it's showing. One that's
+        // showing in the panels has to follow whether or not the refs card
+        // is open.
         if selectedCommit.submodule != nil { refs.readSubmodules(asOf: worktreeLooks) }
     }
 
@@ -1338,28 +1392,16 @@ final class RepositoryModel {
     ///
     /// - Parameter failure: What git said when it couldn't list the files,
     ///   which keeps the row there to say so.
-    private func show(uncommittedFiles count: Int, staged: Int, failure: String? = nil) {
+    func show(uncommittedFiles count: Int, staged: Int = 0, failure: String? = nil) {
         reportUncommittedFiles(count, failure)
         guard count != uncommittedFiles || staged != stagedFiles || failure != statusFailure else {
             selectChangesIfAsked()
             return
         }
-        let hadRow = hasWorkingTreeRow
-        let showedRow = showsWorkingTreeRow
         uncommittedFiles = count
         stagedFiles = staged
         statusFailure = failure
-        if hasWorkingTreeRow != hadRow {
-            workingTreeLine = history.map { WorkingTreeLine(layout: $0.lanes, head: $0.head) }
-        }
-        if showsWorkingTreeRow != showedRow {
-            if selectedChanges.isSelected {
-                selectRow(nil)
-            } else if !selectedRows.isEmpty {
-                selectedRows = IndexSet(selectedRows.map { $0 + (showsWorkingTreeRow ? 1 : -1) })
-            }
-        }
-        historyVersion += 1
+        updateTopRows(redrawing: true)
         selectChangesIfAsked()
         // The file whose history shows may be what changed.
         fileScope?.checkUncommittedChanges { [weak self] in self?.fileChangesCameOrWent() }
@@ -1374,7 +1416,7 @@ final class RepositoryModel {
         guard selectsChangesWhenTheyShow, hasWorkingTreeRow else { return }
         selectsChangesWhenTheyShow = false
         if !showsWorkingTreeRow { leaveFileScope() }
-        selectRow(0)
+        selectWorkingTreeRow()
     }
 
     /// Selects a commit that history doesn't have yet, because Roga just made it,
@@ -1405,22 +1447,12 @@ final class RepositoryModel {
                     firstSnapshot = false
                     graphGeneration += 1
                     texts = texts.filter { !$0.value.isMissing }
-                    badges = Self.badges(history, isJJ: isJJWorkspace)
-                    remoteOrder = RemoteOrder(configured: remoteNames, refs: history.refs.refs)
                     previewedCommits = []
-                    reviewMain = Self.reviewMain(history.refs)
-                    updateRefRelations(head: history.refs.head)
+                    showRefs(of: history)
                 }
                 self.history = history
-                forgetStaleRecordIfUpdated()
-                updateWorkspaceBadges(history.jj)
-                updateBookmarkMarks(history.jj)
-                updateConflictStacks(history)
-                updateFileRows()
-                if hasWorkingTreeRow { workingTreeLine = WorkingTreeLine(layout: history.lanes, head: history.head) }
-                updateFading()
+                showRows(of: history)
                 findSelectedRows(in: history)
-                historyVersion += 1
                 phase = .ready
                 isComplete = history.isComplete
             }
@@ -1434,6 +1466,81 @@ final class RepositoryModel {
         } catch {
             phase = .failed(String(describing: error))
         }
+    }
+
+    /// Takes the history on screen from the worktree the window has shown until
+    /// now, so that going from one worktree to another moves nothing in the
+    /// graph, and selects the row of this worktree's changes, or with none, the
+    /// commit `HEAD` is on (decision 176). Every worktree's history is the same
+    /// commits in the same rows, and only says something else about where you
+    /// are.
+    ///
+    /// This model's own history, from the last time it showed, may be older.
+    /// What the window's check finds has changed since is read as always.
+    func takeHistory(from other: RepositoryModel) {
+        guard other !== self, other.session === session, let shown = other.history,
+              let live = other.liveWorktrees.first(where: { $0.path == worktree })
+        else { return }
+        let isUpToDate = other.loadRequest == other.loaded
+        fileScope = nil
+        fileRows = []
+        fileRowVersions = []
+        litCommit = nil
+        sort = other.sort
+        let history = shown.seen(from: live.facts.worktree)
+        self.history = history
+        graphGeneration += 1
+        texts = other.texts
+        remoteNames = other.remoteNames
+        previewedCommits = []
+        missingCommits = []
+        showRefs(of: history)
+        // jj says some things about the workspace it's read in, so a
+        // repository it shares is read again, behind the history on screen.
+        loaded = isUpToDate && history.jj == nil ? loadRequest : nil
+
+        // What the sidebar last found here is newer than what this model did
+        // the last time it showed, and all a new one has until git answers.
+        uncommittedFiles = live.facts.uncommittedFiles
+        stagedFiles = live.stagedFiles
+        statusFailure = live.facts.statusFailure
+        branch.unfinished = live.facts.unfinished
+        liveWorktrees = other.liveWorktrees
+        openedWorktrees = other.openedWorktrees.union([other.worktree, worktree])
+        showsAllTopRows = other.showsAllTopRows
+        holdsOwnRow = false
+        topRows = []
+        topRowLimit = other.topRowLimit
+        showRows(of: history)
+        phase = .ready
+        selectsOnOpening = false
+        if let row = workingTreeRow {
+            selectRow(row)
+        } else if let head = history.refs.head {
+            select(commit: head)
+        } else {
+            selectRow(nil)
+        }
+    }
+
+    /// Works out what rows say about the refs of a history that has just come
+    /// in.
+    private func showRefs(of history: History) {
+        badges = Self.badges(history, in: worktree, isJJ: isJJWorkspace)
+        remoteOrder = RemoteOrder(configured: remoteNames, refs: history.refs.refs)
+        reviewMain = Self.reviewMain(history.refs)
+        updateRefRelations(head: history.refs.head)
+    }
+
+    /// Works out what depends on which rows a history that has just come in has.
+    private func showRows(of history: History) {
+        forgetStaleRecordIfUpdated()
+        updateWorkspaceBadges(history)
+        updateBookmarkMarks(history.jj)
+        updateConflictStacks(history)
+        updateFileRows()
+        updateFading()
+        updateTopRows(redrawing: true)
     }
 
     /// Tints these commits in history, or none. Missing commits among them
@@ -1493,13 +1600,16 @@ final class RepositoryModel {
         selectedRows = rows
         leaveSeveralCommits()
         defer { showSelectedVersion() }
-        if showsWorkingTreeRow, row == 0 {
+        if let row, row == workingTreeRow {
             selectedCommit.show(nil, keepingFile: true)
             selectedChanges.preferredPath = fileScope?.path
             selectedChanges.select()
+            holdsOwnRow = !hasWorkingTreeRow
             return
         }
         selectedChanges.deselect()
+        // After this, since the row may go now that nobody's looking at it.
+        defer { letGoOfOwnRow() }
         guard let row, let history, row >= rowOffset, row - rowOffset < listedRows.count else {
             selectedCommit.show(nil)
             selectedFile.show(nil, in: nil)
@@ -1509,12 +1619,42 @@ final class RepositoryModel {
         selectedCommit.show(history.graph.id(at: listedRows[row - rowOffset]))
     }
 
+    /// Selects the row for this worktree's uncommitted changes, if it has one.
+    func selectWorkingTreeRow() {
+        if let row = workingTreeRow { selectRow(row) }
+    }
+
+    /// Selects the row for this worktree's uncommitted changes and scrolls up to
+    /// it, even when it was selected already.
+    func goToWorkingTreeRow() {
+        guard let row = workingTreeRow else { return }
+        selectRow(row)
+        revealRow(row)
+    }
+
+    /// Lets this worktree's row go, if it only stayed while it was selected.
+    private func letGoOfOwnRow() {
+        guard holdsOwnRow else { return }
+        holdsOwnRow = false
+        updateTopRows()
+    }
+
+    /// Moves the selection to where the rows it was on are now.
+    func moveSelection(to rows: IndexSet) {
+        selectedRows = rows
+    }
+
+    /// Has the list show its rows again.
+    func historyRowsChanged() {
+        historyVersion += 1
+    }
+
     /// Selects the rows someone picked in history. Several commits show as one
     /// diff when they're a run on one line, or compared when there are two
-    /// (decision 56). The row for uncommitted changes isn't one of several.
+    /// (decision 56). A worktree's row isn't one of several.
     func selectRows(_ rows: IndexSet) {
         var rows = rows
-        if showsWorkingTreeRow, rows.count > 1 { rows.remove(0) }
+        if rows.count > 1 { rows.remove(integersIn: 0..<rowOffset) }
         guard rows.count > 1, let history else {
             selectRow(rows.first)
             return
@@ -1624,14 +1764,14 @@ final class RepositoryModel {
     }
 
     /// The main branch's full name, which deleting a folder of branches or the
-    /// ones picked in the refs panel leaves out (decision 121), or nil until
+    /// ones picked in the refs card leaves out (decision 121), or nil until
     /// history has read the refs, or when there's no main branch.
     var mainBranch: String? {
         reviewMain?.refs.first
     }
 
     /// Works out what branches are reviewed against, once for each history,
-    /// because every branch's row in the refs panel asks.
+    /// because every branch's row in the refs card asks.
     private static func reviewMain(_ refs: RefList) -> (refs: [String], title: String)? {
         guard let main = refs.mainBranch else { return nil }
         let upstream = main.upstream.flatMap { upstream in refs.refs.contains { $0.name == upstream } ? upstream : nil }
@@ -1747,7 +1887,7 @@ final class RepositoryModel {
         return rows
     }
 
-    /// Selects the commit a ref points to, and the ref's row in the refs panel.
+    /// Selects the commit a ref points to, and the ref's row in the refs card.
     func select(ref name: String, commit id: ObjectID) {
         refs.select(ref: name)
         select(commit: id)
@@ -1806,16 +1946,68 @@ final class RepositoryModel {
     /// and can be described then (decision 142).
     var hasWorkingTreeRow: Bool { uncommittedFiles > 0 || statusFailure != nil || isJJWorkspace }
 
+    /// Whether the message box shows: while the uncommitted changes are
+    /// selected, unless there are none or git can't list them. In a jj
+    /// workspace an empty change can still be described (decision 142).
+    var showsMessageBox: Bool {
+        guard selectedChanges.isSelected else { return false }
+        return switch selectedChanges.files {
+        case .loading: true
+        case .failed: false
+        case .loaded(let changes): isJJWorkspace || changes.fileCount > 0
+        }
+    }
+
+    /// Whether there are changes to commit or describe, which the composer says
+    /// while something else is selected. A jj workspace has a working copy
+    /// even without any, and one that says and changes nothing isn't waiting.
+    var hasChangesWaiting: Bool {
+        uncommittedFiles > 0 || statusFailure != nil || (isJJWorkspace && composer.hasDescriptionDraft)
+    }
+
+    /// Whether the row for uncommitted changes is lit, because the pointer is
+    /// over its lines in a blame.
+    var isUncommittedRowLit: Bool { litCommit == .some(nil) }
+
+    /// Whether the panels show who last changed each line of a file.
+    var showsBlame: Bool { fileScope?.showing == .blame }
+
+    /// Shows the uncommitted changes, with the keyboard in their message.
+    /// Blame gives way to the diff, since it covers the message box under the
+    /// files.
+    func writeMessage() {
+        let wasBlame = showsBlame
+        if wasBlame, let path = fileScope?.path { showHistory(ofFile: path, showing: .diff) }
+        if showsMessageBox {
+            // A box that comes back as blame goes doesn't hear this yet.
+            composer.takesFocusAsItShows = wasBlame
+            composer.askForFocus()
+        } else {
+            composer.takesFocusAsItShows = true
+            selectChangesOnceTheyShow()
+        }
+    }
+
+    /// How many files a worktree has changed since its commit, as its row in
+    /// history and the composer say it (decision 184).
+    static func filesTitle(_ count: Int) -> String {
+        switch count {
+        case 0: "No changes"
+        case 1: "1 changed file"
+        default: "\(count.formatted()) changed files"
+        }
+    }
+
     /// What the row for uncommitted changes says while git can't list them,
     /// as the sidebar's mark does in its tooltip.
-    static let statusFailureTitle = "Can't list uncommitted files"
+    static let statusFailureTitle = "Can't list changed files"
 
     /// How many rows come before the first commit.
-    private var rowOffset: Int { showsWorkingTreeRow ? 1 : 0 }
+    var rowOffset: Int { topRows.count }
 
-    /// Whether history's first row is the one for uncommitted changes: whenever
-    /// there are some, except in a file's history, where the file needs some
-    /// of its own.
+    /// Whether history has a row for this worktree's uncommitted changes:
+    /// whenever there are some, except in a file's history, where the file
+    /// needs some of its own.
     var showsWorkingTreeRow: Bool {
         hasWorkingTreeRow && (fileScope?.hasUncommittedChanges ?? true)
     }
@@ -1830,55 +2022,7 @@ final class RepositoryModel {
 
     /// What a row shows, with whatever text has loaded.
     func rowContent(_ row: Int) -> CommitRowContent {
-        if showsWorkingTreeRow, row == 0 {
-            let unfinished = branch.unfinished
-            if statusFailure != nil {
-                // In red, since nobody can tell what's uncommitted until it's
-                // fixed. The panel has git's message.
-                return CommitRowContent(
-                    shortID: "",
-                    subject: [unfinished?.verb, Self.statusFailureTitle].compactMap(\.self).joined(separator: " · "),
-                    lanes: fileScope == nil ? workingTreeLine?.row : fileWorkingTreeLanes,
-                    isWorkingTree: true,
-                    isWarning: true
-                )
-            }
-            if isJJWorkspace {
-                // jj's working copy is a change, which has a description once
-                // someone writes one (decision 141).
-                let files = switch uncommittedFiles {
-                case 0: "no changed files"
-                case 1: "1 changed file"
-                default: "\(uncommittedFiles.formatted()) changed files"
-                }
-                // A fix for a conflict says which (decision 145).
-                let resolving = resolvingChange.map { "Resolving \($0.letters)" }
-                let subject = resolving ?? workingCopy?.subject ?? ""
-                return CommitRowContent(
-                    shortID: "",
-                    badges: workingCopy.map { [$0.badge] } ?? [],
-                    subject: subject.isEmpty ? files.prefix(1).uppercased() + files.dropFirst() : subject,
-                    body: subject.isEmpty ? nil : "· \(files)",
-                    lanes: fileScope == nil ? workingTreeLine?.row : fileWorkingTreeLanes,
-                    isWorkingTree: true,
-                    isLit: litCommit == .some(nil),
-                    conflict: workingCopyConflict,
-                    stackLine: stackLine(atRow: 0)
-                )
-            }
-            var files = uncommittedFiles == 1 ? "1 uncommitted file" : "\(uncommittedFiles.formatted()) uncommitted files"
-            if stagedFiles > 0 { files += ", \(stagedFiles.formatted()) staged" }
-            let isWarning = unfinished?.hasConflicts == true
-            return CommitRowContent(
-                shortID: "",
-                subject: isWarning ? unfinished?.title : [unfinished?.verb, files].compactMap(\.self).joined(separator: " · "),
-                body: isWarning ? "· \(files)" : nil,
-                lanes: fileScope == nil ? workingTreeLine?.row : fileWorkingTreeLanes,
-                isWorkingTree: true,
-                isWarning: isWarning,
-                isLit: litCommit == .some(nil)
-            )
-        }
+        if topRows.indices.contains(row) { return topRowContent(row) }
         let row = row - rowOffset
         guard let history, row >= 0, row < listedRows.count else { return CommitRowContent(shortID: "") }
         let position = listedRows[row]
@@ -1928,9 +2072,7 @@ final class RepositoryModel {
             isSigned: text?.isSigned ?? false,
             lanes: fileScope != nil
                 ? fileLanes(atRow: row)
-                : hasWorkingTreeRow
-                ? workingTreeLine?.adding(to: fadedLines.marking(history.lanes.row(row), at: row), at: row)
-                : fadedLines.marking(history.lanes.row(row), at: row),
+                : topLines.adding(to: fadedLines.marking(history.lanes.row(row), at: row), at: row),
             isPreviewed: previewedCommits.contains(position),
             isFaded: fadedCommits.contains(position),
             isLit: litCommit == .some(id),
@@ -2006,18 +2148,31 @@ final class RepositoryModel {
         commits.map { commit in commit.map { ($0.subject, $0.bodyLine) } ?? ("", "") }
     }
 
+    /// The commits' badges: their refs', and for the worktrees on no branch,
+    /// what the app calls them, on the commit each one is on, which may have no
+    /// other name (decision 176).
+    ///
     /// - Parameter isJJ: Whether it's a jj workspace. A detached `HEAD` has no
     ///   badge there, since it's always detached, at the working copy's parent,
     ///   and the working copy's row has the workspace's badge. A remote's
     ///   branch that nothing tracks has a badge of its own there, as jj lists
     ///   it, and so does one a bookmark tracks besides its upstream, with a
     ///   filled cloud (decision 150).
-    private static func badges(_ history: History, isJJ: Bool = false) -> [CommitGraph.Position: [CommitRowContent.Badge]] {
+    private static func badges(_ history: History, in worktree: String, isJJ: Bool = false) -> [CommitGraph.Position: [CommitRowContent.Badge]] {
         let remoteBranches = Set(history.refs.refs.lazy.filter { $0.kind == .remoteBranch }.map(\.name))
         var tracked = Set(history.refs.refs.lazy.filter { $0.kind == .branch }.compactMap(\.upstream))
         if isJJ, let jj = history.jj { tracked.formUnion(jj.trackedRemoteBranches) }
         var badges = history.refsByCommit.mapValues {
             Self.badges(for: $0, currentBranch: history.refs.currentBranch, remoteBranches: remoteBranches, tracked: tracked, joinsUntrackedCopies: !isJJ)
+        }
+        let isWorkspace = { (folder: String) in history.jj?.workspace(at: folder) != nil }
+        let others = history.refs.detachedHeads.filter { folder, _ in
+            ExecutableSearch.realPath(folder) != ExecutableSearch.realPath(worktree) && !isWorkspace(folder)
+        }
+        // Several on one commit have one name, so they share a badge.
+        for head in Set(others.values) {
+            guard let position = history.graph.position(of: head) else { continue }
+            badges[position, default: []].append(CommitRowContent.Badge(title: Worktree.title(detachedAt: head), kind: .otherDetachedHead))
         }
         if !isJJ, history.refs.currentBranch == nil, let head = history.head {
             badges[head, default: []].insert(CommitRowContent.Badge(title: "HEAD", kind: .detachedHead), at: 0)
@@ -2025,15 +2180,17 @@ final class RepositoryModel {
         return badges
     }
 
-    /// Puts each jj workspace's badge where history shows its working copy:
-    /// this one's on the row for uncommitted changes, and the others' on their
-    /// working copies' rows, or their parents' when they fold into them.
-    private func updateWorkspaceBadges(_ jj: JJState?) {
+    /// Puts the badge of each jj workspace that has no row of its own where
+    /// history shows its working copy: on the working copy's row, or its
+    /// parent's when it folds into that. Those git lists as worktrees have a
+    /// row before the first commit (decision 176).
+    private func updateWorkspaceBadges(_ history: History) {
         workspaceBadges = [:]
         workingCopy = nil
-        guard let jj else { return }
+        guard let jj = history.jj else { return }
         let own = jj.workspace(at: worktree)
-        for workspace in jj.workspaces where workspace != own {
+        let haveRows = jj.workspaces(at: history.refs.worktrees)
+        for workspace in jj.workspaces where workspace != own && !haveRows.contains(workspace.name) {
             guard let commit = jj.shownCommit(of: workspace) else { continue }
             workspaceBadges[commit, default: []].append(CommitRowContent.Badge(title: workspace.name + "@", kind: .workspace))
         }
@@ -2237,13 +2394,15 @@ extension RepositoryModel {
         fileRowVersions = []
         litCommit = nil
         selectedRows = []
+        topRows = showsWorkingTreeRow ? [.worktree(worktree)] : []
         historyVersion += 1
         scope.load { [weak self, weak scope] in
             guard let self, let scope, scope === fileScope else { return }
             updateFileRows()
+            topRows = showsWorkingTreeRow ? [.worktree(worktree)] : []
             historyVersion += 1
             if wasChanges, showsWorkingTreeRow {
-                selectRow(0)
+                selectWorkingTreeRow()
             } else if let selected, let index = fileRowVersions.firstIndex(where: { $0.commit == selected }) {
                 selectRow(index + rowOffset)
             } else {
@@ -2279,13 +2438,14 @@ extension RepositoryModel {
         litCommit = nil
         selectedCommit.preferredPath = nil
         selectedChanges.preferredPath = nil
-        if selectedChanges.isSelected {
-            selectedRows = hasWorkingTreeRow ? [0] : []
+        let wasChanges = selectedChanges.isSelected
+        selectedRows = []
+        updateTopRows(redrawing: true)
+        if wasChanges {
+            selectedRows = workingTreeRow.map { [$0] } ?? []
         } else if let history {
-            selectedRows = []
             findSelectedRows(in: history)
         }
-        historyVersion += 1
     }
 
     /// Leaves the file's history for one of its commits, with all its files.
@@ -2305,6 +2465,7 @@ extension RepositoryModel {
             let before = fileRowVersions
             updateFileRows()
             guard fileRowVersions != before || wasChanges != showsWorkingTreeRow else { return }
+            topRows = showsWorkingTreeRow ? [.worktree(worktree)] : []
             historyVersion += 1
             if wasChanges {
                 selectedRows = showsWorkingTreeRow ? [0] : []
@@ -2342,10 +2503,12 @@ extension RepositoryModel {
     /// because the file's own changes did, which moves the rows below it.
     private func fileChangesCameOrWent() {
         guard hasWorkingTreeRow else { return }
+        let offset = rowOffset
+        topRows = showsWorkingTreeRow ? [.worktree(worktree)] : []
         if selectedChanges.isSelected, !showsWorkingTreeRow {
             selectRow(rowCount > 0 ? 0 : nil)
         } else if !selectedRows.isEmpty, !selectedChanges.isSelected {
-            selectedRows = IndexSet(selectedRows.map { $0 + (showsWorkingTreeRow ? 1 : -1) })
+            selectedRows = IndexSet(selectedRows.map { $0 + rowOffset - offset })
         }
         historyVersion += 1
     }
@@ -2369,7 +2532,7 @@ extension RepositoryModel {
 
     /// The row for uncommitted changes in a file's history, which leads down to
     /// its newest version.
-    private var fileWorkingTreeLanes: LaneLayout.Row {
+    var fileWorkingTreeLanes: LaneLayout.Row {
         LaneLayout.Row(column: 0, lines: fileRows.isEmpty ? [] : [LaneLayout.Line(top: .commit, bottom: .column(0))])
     }
 
@@ -2385,7 +2548,7 @@ extension RepositoryModel {
             return
         }
         var version: FileBlame.Version?
-        if showsWorkingTreeRow, selectedRows == [0] {
+        if let row = workingTreeRow, selectedRows == [row] {
             version = FileBlame.Version(commit: nil, file: DiffFile(status: .modified, path: scope.path, oldMode: 0, newMode: 0))
         } else if let row = selectedRow, let found = fileVersion(atRow: row) {
             version = FileBlame.Version(commit: found.commit, file: found.file)
@@ -2410,7 +2573,7 @@ extension RepositoryModel {
         guard let scope = fileScope, scope.showing == .blame else { return }
         var lit: ObjectID??
         if let row {
-            if showsWorkingTreeRow, row == 0 {
+            if row == workingTreeRow {
                 lit = .some(nil)
             } else if let id = commit(atRow: row) {
                 lit = .some(id)

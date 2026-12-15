@@ -152,6 +152,31 @@ struct CommitTableControllerTests {
         #expect(rows.lowerBound < 50)
     }
 
+    /// Where a row ends, from the top of what the list shows.
+    func bottom(ofRow row: Int, in list: List) -> CGFloat {
+        list.table.rect(ofRow: row).maxY - list.controller.scrollView.contentView.bounds.minY
+    }
+
+    @Test func revealsARowClearOfWhatFloatsOverTheFoot() {
+        let list = List(count: 100)
+        list.controller.footRoom = 120
+        _ = giveHeight(to: list)
+        list.controller.select(row: 50)
+        #expect(bottom(ofRow: 50, in: list) <= 300 - 120)
+        // The last one too, which is at the list's end.
+        list.controller.select(row: 99)
+        #expect(bottom(ofRow: 99, in: list) <= 300 - 120)
+    }
+
+    @Test func aListAtItsEndFollowsWhatFloatsOverItAsThatGetsShorter() {
+        let list = List(count: 100)
+        list.controller.footRoom = 120
+        _ = giveHeight(to: list)
+        list.controller.select(row: 99)
+        list.controller.footRoom = 40
+        #expect(bottom(ofRow: 99, in: list) == CGFloat(300 - 40 - 4))
+    }
+
     @Test func revealsTheLatestSelectionOnceItHasAHeight() {
         let list = List(count: 100)
         list.controller.select(row: 50)
@@ -381,6 +406,7 @@ struct CommitTableWorkingTreeSelectionTests {
             loadText: { _ in [] },
             selectRows: { _ in }
         ))
+        controller.source.rowsBeforeCommits = { 1 }
         controller.reloadData()
         return controller
     }
@@ -400,6 +426,29 @@ struct CommitTableWorkingTreeSelectionTests {
         let controller = makeController()
         controller.select(rows: IndexSet([2, 3]))
         #expect(propose(IndexSet([0, 2, 3]), to: controller) == IndexSet(integer: 0))
+    }
+
+    /// A click below the last row proposes selecting nothing, and so does
+    /// Command-clicking the only selected row.
+    @Test func somethingStaysSelected() {
+        let controller = makeController()
+        for rows in [IndexSet(integer: 0), IndexSet(integer: 4), IndexSet(2...5)] {
+            controller.select(rows: rows)
+            #expect(propose([], to: controller) == rows)
+        }
+        // With nothing selected, as before history has loaded, there's nothing
+        // to keep.
+        controller.select(row: nil)
+        #expect(propose([], to: controller) == [])
+    }
+
+    /// Shift-clicking from one worktree's row to another's leaves out every row
+    /// between them, since none can be one of several.
+    @Test func aRunOfOnlyWorktreesKeepsTheSelectedOne() {
+        let controller = makeController()
+        controller.source.rowsBeforeCommits = { 3 }
+        controller.select(row: 0)
+        #expect(propose(IndexSet(0...2), to: controller) == IndexSet(integer: 0))
     }
 
     @Test func itsSelectedAloneAsUsual() {
@@ -690,6 +739,40 @@ struct CommitTableBadgeTests {
         let three = try width(others: ["refs/remotes/backup/feature", "refs/remotes/upstream/feature"])
         #expect(two > one)
         #expect(three - two == two - one)
+    }
+
+    /// A reload gives a row's label to another cell before the cell it was in
+    /// gets its own row, which mustn't place or lose it.
+    @Test func aLabelStaysWithTheCellThatGotItLast() {
+        func content(_ badge: String) -> CommitRowContent {
+            CommitRowContent(shortID: "", badges: [.init(title: badge, kind: .branch)], subject: "")
+        }
+        let (first, second) = (CommitCellView(), CommitCellView())
+        let (short, long) = (NSView(), NSView())
+        for cell in [first, second] { cell.setFrameSize(NSSize(width: 600, height: CommitCellView.height)) }
+        func fill(_ cell: CommitCellView, _ badge: String, _ label: NSView) {
+            cell.content = content(badge)
+            cell.label = label
+        }
+        fill(first, "a", short)
+        fill(second, "a-much-longer-branch", long)
+        let (shortX, longX) = (short.frame.minX, long.frame.minX)
+        #expect(shortX < longX)
+
+        // The rows swap cells.
+        fill(second, "a", short)
+        fill(first, "a-much-longer-branch", long)
+        #expect(short.superview === second)
+        #expect(long.superview === first)
+        #expect(short.frame.minX == shortX)
+        #expect(long.frame.minX == longX)
+
+        // The short one goes to the first cell, and then back to the second,
+        // which had it all along.
+        fill(first, "a", short)
+        fill(second, "a", short)
+        #expect(short.superview === second)
+        #expect(short.frame.minX == shortX)
     }
 
     @Test func aBadgesTooltipSaysWhatItStandsFor() throws {
