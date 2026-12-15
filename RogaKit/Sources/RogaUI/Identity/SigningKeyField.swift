@@ -42,6 +42,9 @@ struct SigningKeyField<Label: View>: View {
     var isShowingPopover: Binding<Bool>?
     @State private var isPicking = false
     @State private var isMakingKey = false
+    /// What New Key… would run, looked up before it's pressed, so that its
+    /// card opens as tall as it stays and goes where there's room for that.
+    @State private var newKey: (asked: NewKeyQuestion, plan: NewSigningKey.Planned)?
 
     var body: some View {
         let keys = listing.map { SigningKeys.ordered($0.keys, for: email) } ?? []
@@ -58,6 +61,13 @@ struct SigningKeyField<Label: View>: View {
                 field(keys, offersDefault: offersDefault, hasPicker: hasPicker)
                 lineUnder(keys)
             }
+        }
+        .task(id: newKeyQuestion) {
+            guard let maker, let asked = newKeyQuestion, !asked.isOpen else { return }
+            // Once the email has stopped changing, since the plan is for it.
+            guard (try? await Task.sleep(for: .milliseconds(150))) != nil else { return }
+            let plan = await maker.list.newKeyPlan(asked.format, type: .ed25519, name: maker.name, email: asked.email, for: maker.repository)
+            if !Task.isCancelled { newKey = (asked, plan) }
         }
         .onChange(of: isPicking || isMakingKey) { _, isOpen in
             if isOpen { isShowingPopover?.wrappedValue = true }
@@ -90,7 +100,7 @@ struct SigningKeyField<Label: View>: View {
             }
             .cardPopover(isPresented: $isMakingKey, takesKeys: true, opensOnPress: false) {
                 if let maker {
-                    NewKeyPopover(format: format, email: email ?? "", maker: maker, made: made) {
+                    NewKeyPopover(format: format, email: email ?? "", maker: maker, planned: newKeyPlan, made: made) {
                         isMakingKey = false
                     }
                 }
@@ -208,6 +218,28 @@ struct SigningKeyField<Label: View>: View {
     /// listed.
     private var offersNewKey: Bool {
         maker != nil && format != .x509 && listing != nil
+    }
+
+    /// What New Key…'s plan depends on. It's looked up again once its card
+    /// closes, since making a key takes the name of its file.
+    private struct NewKeyQuestion: Hashable {
+        var format: CommitIdentity.SigningFormat
+        var name: String
+        var email: String
+        var isOpen: Bool
+    }
+
+    private var newKeyQuestion: NewKeyQuestion? {
+        guard offersNewKey, let maker else { return nil }
+        return NewKeyQuestion(format: format, name: maker.name, email: email ?? "", isOpen: isMakingKey)
+    }
+
+    /// The plan, when it's for what the field asks for now. Without it, the
+    /// card looks it up itself.
+    private var newKeyPlan: NewSigningKey.Planned? {
+        guard var asked = newKeyQuestion else { return nil }
+        asked.isOpen = false
+        return newKey?.asked == asked ? newKey?.plan : nil
     }
 
     /// A new key goes in the field, as one picked from the list does, and

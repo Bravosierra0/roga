@@ -96,9 +96,88 @@ struct CardPopoverTests {
         #expect(stage.layer?.mask == nil)
     }
 
-    @Test func aCardThatChangesSizeKeepsItsEdgeTowardTheView() {
-        let frame = CGRect(x: 10, y: 100, width: 300, height: 400), size = CGSize(width: 300, height: 600)
-        #expect(CardPopoverController<EmptyView>.frame(frame, resizedTo: size, keepsBottom: true).minY == 100)
-        #expect(CardPopoverController<EmptyView>.frame(frame, resizedTo: size, keepsBottom: false).maxY == 500)
+    // MARK: Where it goes
+
+    /// A screen with a Dock 80 points tall and a menu bar, and a window that
+    /// reaches down behind the Dock.
+    private static let screen = CGRect(x: 0, y: 80, width: 1600, height: 900)
+    private static let window = CGRect(x: 100, y: 20, width: 1200, height: 800)
+    private static let margin = CardPopoverMetrics.screenMargin
+    private static let gap = CardPopoverMetrics.gap
+
+    private static func place(_ width: CGFloat, _ height: CGFloat, _ placement: CardPlacement, from box: CGRect, in window: CGRect = window) -> CardPlace {
+        CardPlace(of: CGSize(width: width, height: height), placement, from: box, linedUpTo: window.maxX, in: window, on: screen)
+    }
+
+    @Test func aCardGoesOnTheSideAskedForWithRoomThere() {
+        let box = CGRect(x: 500, y: 600, width: 100, height: 30)
+        #expect(Self.place(300, 400, .below, from: box) == CardPlace(of: CGSize(width: 300, height: 400), .below, from: box, linedUpTo: 1300, in: Self.window, on: Self.screen))
+        #expect(Self.place(300, 400, .below, from: box).frame == CGRect(x: 500, y: 600 - Self.gap - 400, width: 300, height: 400))
+        #expect(Self.place(300, 100, .above, from: box).frame == CGRect(x: 500, y: 630 + Self.gap, width: 300, height: 100))
+        // At the window's right, its trailing edge lines up with the view's.
+        let atEnd = CGRect(x: 1250, y: 600, width: 45, height: 30)
+        #expect(Self.place(300, 400, .below, from: atEnd).frame.maxX == 1295)
+    }
+
+    /// New SSH Key… in the identity card: with no room under the Key field or
+    /// over it, its card goes beside the field.
+    @Test func aCardWithNoRoomUnderTheViewOrOverItGoesBesideIt() {
+        let box = CGRect(x: 600, y: 420, width: 300, height: 24)
+        let place = Self.place(320, 390, .below, from: box)
+        #expect(place.side == .trailing)
+        #expect(place.frame.minX == box.maxX + Self.gap)
+        // And with no room after it, before it.
+        let late = CGRect(x: 950, y: 420, width: 300, height: 24)
+        #expect(Self.place(320, 390, .below, from: late).side == .leading)
+        #expect(Self.place(320, 390, .below, from: late).frame.maxX == late.minX - Self.gap)
+    }
+
+    /// What the New SSH key card did: it opened small and then grew, down past
+    /// the window's bottom and behind the Dock.
+    @Test func aCardThatGrowsStaysInTheWindowAndOverTheDock() {
+        let box = CGRect(x: 600, y: 420, width: 300, height: 24)
+        let small = Self.place(320, 150, .below, from: box)
+        #expect(small.side == .below && small.raised == 0)
+        let tall = small.resized(to: CGSize(width: 320, height: 390), from: box, in: Self.window, on: Self.screen)
+        #expect(tall.frame.minY == Self.screen.minY + Self.margin)
+        #expect(tall.frame.height == 390)
+        // Smaller again, it goes back under the view.
+        #expect(tall.resized(to: CGSize(width: 320, height: 150), from: box, in: Self.window, on: Self.screen) == small)
+    }
+
+    @Test func aCardKeepsItsEdgeTowardTheViewAsItGrows() {
+        let box = CGRect(x: 600, y: 500, width: 100, height: 24), taller = CGSize(width: 300, height: 260)
+        let below = Self.place(300, 200, .below, from: box)
+        #expect(below.resized(to: taller, from: box, in: Self.window, on: Self.screen).frame.maxY == below.frame.maxY)
+        let above = Self.place(300, 200, .above, from: box)
+        #expect(above.resized(to: taller, from: box, in: Self.window, on: Self.screen).frame.minY == above.frame.minY)
+    }
+
+    /// A card too tall for the window goes past its edges, but not the
+    /// screen's, and one too tall for the screen keeps its title in sight.
+    @Test func aCardTooBigForTheWindowStaysOnTheScreen() {
+        let small = CGRect(x: 400, y: 400, width: 500, height: 300)
+        let box = CGRect(x: 450, y: 600, width: 100, height: 24)
+        let card = Self.place(300, 450, .below, from: box, in: small)
+        #expect(card.frame.minY < small.minY)
+        #expect(card.frame.minY >= Self.screen.minY + Self.margin)
+        #expect(Self.place(300, 1200, .below, from: box, in: small).frame.maxY == Self.screen.maxY - Self.margin)
+    }
+
+    /// Whatever the side and wherever the view, all of it shows.
+    @Test(arguments: [CardPlacement.below, .above, .trailing, .leading])
+    func aCardIsAlwaysInsideTheWindowWhenItFits(placement: CardPlacement) {
+        let seen = Self.window.intersection(Self.screen)
+        for x in stride(from: 110.0, through: 1250, by: 95) {
+            for y in stride(from: 90.0, through: 780, by: 69) {
+                let box = CGRect(x: x, y: y, width: 40, height: 24)
+                for height in [100.0, 390, 680] {
+                    let place = Self.place(320, height, placement, from: box)
+                    #expect(seen.contains(place.frame), "\(placement) from \(box), \(height) tall")
+                    let grown = place.resized(to: CGSize(width: 320, height: 700), from: box, in: Self.window, on: Self.screen)
+                    #expect(seen.contains(grown.frame), "\(placement) from \(box), grown from \(height)")
+                }
+            }
+        }
     }
 }
